@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+functions/node_modules/
+
+# Build output
+dist/
+functions/lib/
+
+# Local environment
+.env
+.env.local
+.env.*.local
+
+# Tooling and logs
+.freebuff/
+*.log

@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid == $uid || root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN'"
+      }
+    },
+    "audit_logs": {
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')",
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')"
+    },
+    "mobility": {
+      ".read": "auth != null",
+      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')"
+    },
+    ".read": false,
+    ".write": false
+  }
+}

@@ -1,0 +1,304 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 220 25% 98%;
+    --foreground: 220 26% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 26% 14%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 26% 14%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 20% 96%;
+    --secondary-foreground: 220 26% 22%;
+    --muted: 220 20% 96%;
+    --muted-foreground: 218 11% 45%;
+    --accent: 220 20% 96%;
+    --accent-foreground: 220 26% 18%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 16% 91%;
+    --input: 220 16% 88%;
+    --ring: 221 83% 53%;
+    --radius: 4px;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans text-sm;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  ::selection {
+    background: rgba(37, 99, 235, 0.14);
+  }
+}
+
+@layer utilities {
+  .num {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #d7dce4 transparent;
+  }
+
+  .scroll-thin::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-thumb {
+    background: #d7dce4;
+    border-radius: 9999px;
+  }
+
+  .scroll-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+/* ---------------- Leaflet ---------------- */
+
+.leaflet-container {
+  background: #eef1f5;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+/* Muted basemap so the density overlay stays dominant. */
+.leaflet-tile-pane {
+  filter: saturate(0.14) contrast(1.03) brightness(1.05);
+}
+
+.leaflet-control-attribution {
+  display: none;
+}
+
+.leaflet-bar {
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06) !important;
+  border-radius: 4px !important;
+  overflow: hidden;
+}
+
+.leaflet-bar a {
+  width: 28px !important;
+  height: 28px !important;
+  line-height: 27px !important;
+  color: #334155 !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-bottom-color: #eef2f6 !important;
+  font-size: 16px !important;
+}
+
+.leaflet-bar a:hover {
+  background: #f4f6f9 !important;
+}
+
+.leaflet-bar a:last-child {
+  border-bottom: none !important;
+}
+
+/* Keep controls clear of the privacy strip. */
+.leaflet-bottom.leaflet-right {
+  bottom: 30px;
+}
+
+.leaflet-control-scale {
+  margin-bottom: 6px !important;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: #94a3b8;
+  color: #475569;
+  font-size: 9.5px;
+  line-height: 1.3;
+  padding: 1px 5px;
+}
+
+/* ---------------- Map tooltips ---------------- */
+
+.leaflet-tooltip.map-tip {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  box-shadow:
+    0 12px 28px -12px rgba(16, 24, 40, 0.24),
+    0 2px 6px -2px rgba(16, 24, 40, 0.08);
+  padding: 0;
+  pointer-events: none;
+  white-space: normal;
+}
+
+.leaflet-tooltip.map-tip::before {
+  display: none;
+}
+
+.map-tip-body {
+  padding: 9px 11px 8px;
+  min-width: 200px;
+}
+
+.map-tip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.map-tip-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #0f172a;
+}
+
+.map-tip-meta {
+  font-size: 8.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.map-tip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 7px 0 0;
+  padding: 7px 0 0;
+  border-top: 1px solid #eef2f6;
+}
+
+.map-tip-grid div {
+  min-width: 0;
+}
+
+.map-tip-grid dt {
+  font-size: 8.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.map-tip-grid dd {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-tip-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+}
+
+.map-tip-unit {
+  font-size: 8.5px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.map-tip-foot {
+  margin: 7px 0 0;
+  font-size: 9.5px;
+  color: #94a3b8;
+}
+
+/* Area labels over the density map. */
+.zone-label-anchor {
+  background: transparent;
+  border: 0;
+}
+
+.zone-label-anchor .zone-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.005em;
+  color: #334155;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 6px rgba(255, 255, 255, 0.95),
+    0 0 12px rgba(255, 255, 255, 0.8);
+}
+
+/* ---------------- Timeline slider ---------------- */
+
+.timeline-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.timeline-range:focus {
+  outline: none;
+}
+
+.timeline-range::-webkit-slider-runnable-track {
+  height: 3px;
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.timeline-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.35);
+  transition: box-shadow 140ms ease;
+}
+
+.timeline-range:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px rgba(37, 99, 235, 0.2),
+    0 1px 3px rgba(16, 24, 40, 0.35);
+}
+
+.timeline-range::-moz-range-track {
+  height: 3px;
+  background: transparent;
+}
+
+.timeline-range::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.35);
+}
