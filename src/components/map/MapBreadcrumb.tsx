@@ -1,15 +1,12 @@
 import { ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
-import type { GccZoneInfo } from "@/data/chennai-gcc";
 import type { District } from "@/data/types";
 
 interface MapBreadcrumbProps {
   district: District | null;
-  zone: GccZoneInfo | null;
-  ward: number | null;
+  localityName: string | null;
   onBack: () => void;
   onBackToDistrict: () => void;
-  onBackToZone: () => void;
 }
 
 const crumbButton =
@@ -17,11 +14,9 @@ const crumbButton =
 
 export function MapBreadcrumb({
   district,
-  zone,
-  ward,
+  localityName,
   onBack,
   onBackToDistrict,
-  onBackToZone,
 }: MapBreadcrumbProps) {
   return (
     <nav
@@ -34,43 +29,22 @@ export function MapBreadcrumb({
             Tamil Nadu
           </button>
           <ChevronRight className="h-3 w-3 text-muted-foreground/60" />
-          {zone ? (
+          {localityName ? (
             <>
               <button type="button" onClick={onBackToDistrict} className={crumbButton}>
                 {district.name}
               </button>
               <ChevronRight className="h-3 w-3 text-muted-foreground/60" />
-              {ward !== null ? (
-                <>
-                  <button type="button" onClick={onBackToZone} className={crumbButton}>
-                    {zone.zoneId} · {zone.name}
-                  </button>
-                  <ChevronRight className="h-3 w-3 text-muted-foreground/60" />
-                  <motion.span
-                    key={`ward-${ward}`}
-                    initial={{ opacity: 0, x: -4 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.18, ease: "easeOut" }}
-                    className="flex items-center gap-1.5"
-                  >
-                    <span className="font-semibold text-foreground">Ward {ward}</span>
-                    <span className="text-[10px] text-muted-foreground">Ward view</span>
-                  </motion.span>
-                </>
-              ) : (
-                <motion.span
-                  key={`zone-${zone.zoneId}`}
-                  initial={{ opacity: 0, x: -4 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.18, ease: "easeOut" }}
-                  className="flex items-center gap-1.5"
-                >
-                  <span className="font-semibold text-foreground">
-                    Zone {zone.zoneId} · {zone.name}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground">Zone view</span>
-                </motion.span>
-              )}
+              <motion.span
+                key={localityName}
+                initial={{ opacity: 0, x: -4 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+                className="flex items-center gap-1.5"
+              >
+                <span className="font-semibold text-foreground">{localityName}</span>
+                <span className="text-[10px] text-muted-foreground">Locality view</span>
+              </motion.span>
             </>
           ) : (
             <motion.span

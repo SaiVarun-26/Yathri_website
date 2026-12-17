@@ -234,6 +234,15 @@
   cursor: pointer;
 }
 
+/* Locality heat polygons: one fill colour per polygon, smooth change over time. */
+.leaflet-container path.locality-path {
+  transition:
+    fill 450ms ease,
+    fill-opacity 450ms ease,
+    stroke 180ms ease,
+    stroke-width 180ms ease;
+}
+
 .district-popup-anchor {
   position: absolute;
   z-index: 650;
@@ -370,48 +379,6 @@
   outline: 2px solid rgba(37, 99, 235, 0.35);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-/* Area labels over the density map. */
-.zone-label-anchor {
-  background: transparent;
-  border: 0;
-}
-
-.zone-label-anchor .zone-label {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -50%);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.005em;
-  color: #334155;
-  white-space: nowrap;
-  text-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.95),
-    0 0 6px rgba(255, 255, 255, 0.95),
-    0 0 12px rgba(255, 255, 255, 0.8);
-}
-
-/* Clickable Greater Chennai Corporation zone labels. */
-.zone-label-anchor .zone-label--zone {
-  pointer-events: auto;
-  cursor: pointer;
-  padding: 2px 5px;
-  border: 1px solid rgba(148, 163, 184, 0.75);
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.92);
-  font-size: 9px;
-  line-height: 1.2;
-  text-shadow: none;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1);
-}
-
-.zone-label-anchor .zone-label--zone:hover,
-.zone-label-anchor .zone-label--zone.is-selected {
-  border-color: #2563eb;
-  color: #1d4ed8;
 }
 
 /* ---------------- Timeline slider ---------------- */

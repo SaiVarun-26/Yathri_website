@@ -10,14 +10,14 @@ import type { TripSummary } from "./types";
  *
  * Used only when the Realtime Database has no readable heatmap data for the
  * active region (for example an offline demo). Points are sampled inside the
- * region's real polygons (GCC wards for Tamil Nadu, district polygons for
- * other regions) and never mix data from another region.
+ * region's real polygons (Chennai localities for Tamil Nadu, district polygons
+ * for other regions) and never mix data from another region.
  */
 interface AreaSampler {
   districtId: string;
   districtName: string;
-  zoneId: string | null;
-  ward: number | null;
+  localityId: string | null;
+  localityName: string | null;
   geometry: Polygon | MultiPolygon;
   bbox: { south: number; west: number; north: number; east: number };
   seeds: [number, number][];
@@ -88,7 +88,7 @@ function bboxOf(geometry: Polygon | MultiPolygon) {
 }
 
 function makeSampler(
-  base: Pick<AreaSampler, "districtId" | "districtName" | "zoneId" | "ward" | "geometry">,
+  base: Pick<AreaSampler, "districtId" | "districtName" | "localityId" | "localityName" | "geometry">,
   index: number,
   seedKey: string,
 ): AreaSampler {
@@ -170,26 +170,26 @@ async function buildRegionAreas(region: RegionId): Promise<RegionAreas> {
   const tripWeight = new Map<string, Record<PeriodId, number>>();
 
   if (region === "tamilnadu") {
-    const { GCC_WARD_FEATURES, GCC_WARDS, GCC_WARD_ZONE } = await import("./chennai-gcc");
-    samplers = GCC_WARD_FEATURES.features.map((feature, index) =>
+    const { CHENNAI_LOCALITY_FEATURES, CHENNAI_LOCALITIES } = await import("./chennai-localities");
+    samplers = CHENNAI_LOCALITY_FEATURES.features.map((feature, index) =>
       makeSampler(
         {
           districtId: "chennai",
           districtName: "Chennai",
-          zoneId: GCC_WARD_ZONE.get(feature.properties.ward) ?? null,
-          ward: feature.properties.ward,
+          localityId: feature.properties.id,
+          localityName: feature.properties.name,
           geometry: feature.geometry,
         },
         index,
         "tamilnadu",
       ),
     );
-    for (const ward of GCC_WARDS) {
-      tripWeight.set(`ward:${ward.ward}`, {
-        morning: ward.series.morning.trips,
-        afternoon: ward.series.afternoon.trips,
-        evening: ward.series.evening.trips,
-        night: ward.series.night.trips,
+    for (const locality of CHENNAI_LOCALITIES) {
+      tripWeight.set(`locality:${locality.id}`, {
+        morning: locality.series.morning.trips,
+        afternoon: locality.series.afternoon.trips,
+        evening: locality.series.evening.trips,
+        night: locality.series.night.trips,
       });
     }
   } else {
@@ -199,8 +199,8 @@ async function buildRegionAreas(region: RegionId): Promise<RegionAreas> {
         {
           districtId: feature.properties.id,
           districtName: feature.properties.name,
-          zoneId: null,
-          ward: null,
+          localityId: null,
+          localityName: null,
           geometry: feature.geometry,
         },
         index,
@@ -222,7 +222,7 @@ async function buildRegionAreas(region: RegionId): Promise<RegionAreas> {
     periodWeights[period] = normaliseWeights(
       samplers.map((sampler) => {
         const key =
-          region === "tamilnadu" ? `ward:${sampler.ward}` : `district:${sampler.districtId}`;
+          region === "tamilnadu" ? `locality:${sampler.localityId}` : `district:${sampler.districtId}`;
         return { sampler, trips: tripWeight.get(key)?.[period] ?? 1 };
       }),
     );
@@ -270,8 +270,8 @@ export async function loadDemoTrips(region: RegionId, now = Date.now()): Promise
                 region === "tamilnadu" && sampler.districtId === "chennai"
                   ? "Greater Chennai Corporation"
                   : null,
-              zoneId: sampler.zoneId,
-              ward: sampler.ward,
+              localityId: sampler.localityId,
+              localityName: sampler.localityName,
             });
           }
         }

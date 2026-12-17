@@ -22,13 +22,12 @@ export interface District {
 }
 
 /**
- * One ward aggregate for a city with published administrative boundaries.
- * Ward numbers follow the Greater Chennai Corporation delimited ward list.
+ * One locality (neighbourhood) aggregate for a city with published locality
+ * boundaries. Localities are identified by name, never by ward number.
  */
-export interface WardDensity {
-  ward: number;
-  zoneId: string;
-  zoneName: string;
+export interface LocalityDensity {
+  id: string;
+  name: string;
   series: Record<PeriodId, PeriodMetrics & { density: number }>;
 }
 
@@ -37,9 +36,9 @@ export interface CityDensity {
   name: string;
   /** [[south, west], [north, east]] */
   bounds: [[number, number], [number, number]];
-  /** True when official zone and ward boundaries are available. */
-  hasWardData: boolean;
-  wards: WardDensity[];
+  /** True when locality boundaries are available for this city. */
+  hasLocalityData: boolean;
+  localities: LocalityDensity[];
 }
 
 export interface StateOverview {
@@ -63,7 +62,7 @@ export interface RankedArea {
 
 /**
  * One anonymised trip summary point, as published by the mobility backend.
- * district/zone/ward are added by reverse geocoding from polygon datasets.
+ * district/locality are added by reverse geocoding from polygon datasets.
  */
 export interface TripSummary {
   latitude: number;
@@ -74,6 +73,6 @@ export interface TripSummary {
   districtId?: string | null;
   districtName?: string | null;
   corporation?: string | null;
-  zoneId?: string | null;
-  ward?: number | null;
+  localityId?: string | null;
+  localityName?: string | null;
 }

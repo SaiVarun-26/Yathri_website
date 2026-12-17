@@ -1,15 +1,14 @@
 import type { Polygon, MultiPolygon } from "geojson";
 import { getDistrictFeatures, pointInGeometry, polygonsOf, type DistrictFeature } from "./geography";
 import { regionName, type RegionId } from "./regions";
-import { GCC_WARD_FEATURES, GCC_WARD_ZONE, GCC_ZONE_BY_ID } from "./chennai-gcc";
+import { CHENNAI_LOCALITY_FEATURES } from "./chennai-localities";
 
 /**
  * Reverse geocoding from the polygon datasets of the active region.
  *
  * A GPS point is resolved by point-in-polygon tests:
- *   Region (state/country) -> District
- *   -> Corporation / GCC zone / GCC ward (Greater Chennai Corporation only).
- * No district, zone or ward is assigned by hand, and only the active region's
+ *   Region (state/country) -> District -> Chennai locality.
+ * No district or locality is assigned by hand, and only the active region's
  * geometry is consulted.
  */
 
@@ -18,9 +17,8 @@ export interface GeoLocation {
   districtId: string | null;
   districtName: string | null;
   corporation: string | null;
-  zoneId: string | null;
-  zoneName: string | null;
-  ward: number | null;
+  localityId: string | null;
+  localityName: string | null;
 }
 
 interface BBox {
@@ -35,8 +33,9 @@ interface IndexedDistrict {
   bbox: BBox;
 }
 
-interface IndexedWard {
-  ward: number;
+interface IndexedLocality {
+  id: string;
+  name: string;
   geometry: Polygon | MultiPolygon;
   bbox: BBox;
 }
@@ -67,7 +66,6 @@ function getDistrictIndex(region: RegionId): IndexedDistrict[] {
   if (!features) return districtIndexes.get(region)?.entries ?? [];
   const cached = districtIndexes.get(region);
   if (cached && cached.features === features) return cached.entries;
-  // Smaller districts first so dense wards resolve quickly.
   const entries = features
     .map((feature) => ({ feature, bbox: bboxOfGeometry(feature.geometry) }))
     .sort(
@@ -79,24 +77,25 @@ function getDistrictIndex(region: RegionId): IndexedDistrict[] {
   return entries;
 }
 
-// GCC wards are static, so index them once (Tamil Nadu only).
-let wardIndex: IndexedWard[] | null = null;
+// Chennai localities are static, so index them once (Tamil Nadu only).
+let localityIndex: IndexedLocality[] | null = null;
 
-function getWardIndex(): IndexedWard[] {
-  if (!wardIndex) {
-    wardIndex = GCC_WARD_FEATURES.features.map((feature) => ({
-      ward: feature.properties.ward,
+function getLocalityIndex(): IndexedLocality[] {
+  if (!localityIndex) {
+    localityIndex = CHENNAI_LOCALITY_FEATURES.features.map((feature) => ({
+      id: feature.properties.id,
+      name: feature.properties.name,
       geometry: feature.geometry,
       bbox: bboxOfGeometry(feature.geometry),
     }));
   }
-  return wardIndex;
+  return localityIndex;
 }
 
-function findWard(lng: number, lat: number): number | null {
-  for (const entry of getWardIndex()) {
+function findLocality(lng: number, lat: number): IndexedLocality | null {
+  for (const entry of getLocalityIndex()) {
     if (!inBBox(entry.bbox, lng, lat)) continue;
-    if (pointInGeometry(entry.geometry, lng, lat)) return entry.ward;
+    if (pointInGeometry(entry.geometry, lng, lat)) return entry;
   }
   return null;
 }
@@ -119,9 +118,8 @@ export function reverseGeocode(region: RegionId, lat: number, lng: number): GeoL
     districtId: null,
     districtName: null,
     corporation: null,
-    zoneId: null,
-    zoneName: null,
-    ward: null,
+    localityId: null,
+    localityName: null,
   };
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return empty;
 
@@ -137,22 +135,14 @@ export function reverseGeocode(region: RegionId, lat: number, lng: number): GeoL
     };
   }
 
-  const ward = findWard(lng, lat);
-  const zoneId = ward !== null ? (GCC_WARD_ZONE.get(ward) ?? null) : null;
-  const zoneName = zoneId ? (GCC_ZONE_BY_ID.get(zoneId)?.name ?? null) : null;
+  const locality = findLocality(lng, lat);
 
   return {
     ...empty,
     districtId,
     districtName,
     corporation: "Greater Chennai Corporation",
-    zoneId,
-    zoneName,
-    ward,
+    localityId: locality?.id ?? null,
+    localityName: locality?.name ?? null,
   };
-}
-
-/** True when the point falls inside the Greater Chennai Corporation wards. */
-export function isInGccWard(lat: number, lng: number): boolean {
-  return findWard(lng, lat) !== null;
 }

@@ -3,12 +3,6 @@ import { AppHeader } from "@/components/layout/AppHeader";
 import { AppLoader } from "@/components/layout/AppLoader";
 import { MobilityMap } from "@/components/map/MobilityMap";
 import { AnalyticsPanel } from "@/components/panel/AnalyticsPanel";
-import {
-  GCC_WARD_BOUNDS,
-  GCC_WARD_BY_NO,
-  GCC_ZONE_BOUNDS,
-  GCC_ZONE_BY_ID,
-} from "@/data/chennai-gcc";
 import { getDistrictById } from "@/data/districts";
 import { DEFAULT_REGION, REGIONS, regionName, type RegionId } from "@/data/regions";
 import {
@@ -18,7 +12,12 @@ import {
   type SummaryWindow,
   type TimeWindowDefinition,
 } from "@/data/periods";
-import { districtMetrics, rankedAreas, stateMetrics, wardMetrics, zoneMetrics } from "@/data/selectors";
+import {
+  districtMetrics,
+  localityMetrics,
+  rankedAreas,
+  stateMetrics,
+} from "@/data/selectors";
 import { useCityDensity, useStateOverview } from "@/data/source";
 import { useTripSummaries } from "@/data/trips";
 import { useTimeline } from "@/hooks/useTimeline";
@@ -27,8 +26,8 @@ import { isDistrictLocked, ROLE_LABELS } from "@/auth/roles";
 
 export function DashboardPage() {
   const { logout, user, claims, activeRegion, canSwitchRegion, setActiveRegion } = useAuth();
-  // Jurisdiction comes from the Firebase custom claim. Non-super-admin users
-  // are locked to that region; only Super Admin can switch (activeRegion).
+  // Jurisdiction comes from the Firebase profile. Non-super-admin users are
+  // locked to that region; only Super Admin can switch (activeRegion).
   const region: RegionId = activeRegion ?? DEFAULT_REGION;
   // District officers open directly on their assigned district and cannot
   // leave it from the UI (security rules enforce the same scope).
@@ -41,8 +40,7 @@ export function DashboardPage() {
   );
   const overview = useStateOverview(region);
   const [districtId, setDistrictId] = useState<string | null>(() => lockedDistrict);
-  const [zoneId, setZoneId] = useState<string | null>(null);
-  const [wardNo, setWardNo] = useState<number | null>(null);
+  const [localityId, setLocalityId] = useState<string | null>(null);
   const [summaryWindow, setSummaryWindow] = useState<SummaryWindow | null>(null);
   const city = useCityDensity(districtId, region);
 
@@ -107,8 +105,7 @@ export function DashboardPage() {
     if (previousRegion.current === region) return;
     previousRegion.current = region;
     setDistrictId(lockedDistrict);
-    setZoneId(null);
-    setWardNo(null);
+    setLocalityId(null);
     setSummaryWindow(null);
     pause();
     seek(0);
@@ -121,45 +118,33 @@ export function DashboardPage() {
 
   // Only districts of the active region can resolve.
   const district = districtId ? getDistrictById(region, districtId) : null;
-  const zone = zoneId ? (GCC_ZONE_BY_ID.get(zoneId) ?? null) : null;
-  const wardData = wardNo !== null ? (GCC_WARD_BY_NO.get(wardNo) ?? null) : null;
-  const ward = wardData ? wardData.ward : null;
+  const locality =
+    localityId && city?.hasLocalityData
+      ? (city.localities.find((item) => item.id === localityId) ?? null)
+      : null;
 
   const metrics = useMemo(() => {
-    if (ward !== null) {
-      const scoped = wardMetrics(ward, period.id, summaryWindow);
-      if (scoped) return scoped;
-    }
-    if (zoneId) {
-      const scoped = zoneMetrics(zoneId, period.id, summaryWindow);
+    if (locality) {
+      const scoped = localityMetrics(locality.id, period.id, summaryWindow);
       if (scoped) return scoped;
     }
     return district
       ? districtMetrics(district, period.id, summaryWindow)
       : stateMetrics(overview.districts, period.id, summaryWindow);
-  }, [ward, zoneId, district, overview.districts, period.id, summaryWindow]);
+  }, [locality, district, overview.districts, period.id, summaryWindow]);
 
   const ranked = useMemo(
-    () => rankedAreas(city, overview.districts, period.id, zoneId),
-    [city, overview.districts, period.id, zoneId],
+    () => rankedAreas(city, overview.districts, period.id),
+    [city, overview.districts, period.id],
   );
 
-  // Frame the selected ward, else the selected zone, else the city/district.
-  const focusBounds = useMemo(() => {
-    if (ward !== null) return GCC_WARD_BOUNDS.get(ward) ?? null;
-    if (zoneId) return GCC_ZONE_BOUNDS.get(zoneId) ?? null;
-    return null;
-  }, [ward, zoneId]);
-
-  const scopeName = wardData
-    ? `Ward ${wardData.ward} · Zone ${wardData.zoneId} ${wardData.zoneName}`
-    : zone
-      ? `Zone ${zone.zoneId} · ${zone.name}`
-      : city?.hasWardData
-        ? "Greater Chennai Corporation"
-        : district
-          ? `${district.name} district`
-          : regionName(region);
+  const scopeName = locality
+    ? locality.name
+    : city?.hasLocalityData
+      ? "Chennai"
+      : district
+        ? `${district.name} district`
+        : regionName(region);
 
   useEffect(() => {
     console.info(`✓ Analytics updated: ${scopeName} · ${analyticsWindow.label}`);
@@ -174,58 +159,31 @@ export function DashboardPage() {
     (id: string) => {
       if (lockedDistrict && id !== lockedDistrict) return;
       setDistrictId(id);
-      setZoneId(null);
-      setWardNo(null);
+      setLocalityId(null);
       setSummaryWindow(null);
       seek(0);
     },
     [seek, lockedDistrict],
   );
 
-  const selectZone = useCallback(
-    (id: string) => {
-      setDistrictId("chennai");
-      setZoneId(id);
-      setWardNo(null);
-      setSummaryWindow(null);
-      seek(0);
+  const selectLocality = useCallback(
+    (id: string | null) => {
+      setLocalityId(id);
     },
-    [seek],
-  );
-
-  const selectWard = useCallback(
-    (nextWard: number) => {
-      const record = GCC_WARD_BY_NO.get(nextWard);
-      if (!record) return;
-      setDistrictId("chennai");
-      setZoneId(record.zoneId);
-      setWardNo(nextWard);
-      setSummaryWindow(null);
-      seek(0);
-    },
-    [seek],
+    [],
   );
 
   const backToState = useCallback(() => {
     // District officers stay on their assigned district.
     if (!lockedDistrict) setDistrictId(null);
-    setZoneId(null);
-    setWardNo(null);
+    setLocalityId(null);
     setSummaryWindow(null);
     pause();
     seek(0);
   }, [pause, seek, lockedDistrict]);
 
   const backToDistrict = useCallback(() => {
-    setZoneId(null);
-    setWardNo(null);
-    setSummaryWindow(null);
-    pause();
-    seek(0);
-  }, [pause, seek]);
-
-  const backToZone = useCallback(() => {
-    setWardNo(null);
+    setLocalityId(null);
     setSummaryWindow(null);
     pause();
     seek(0);
@@ -312,22 +270,17 @@ export function DashboardPage() {
             region={region}
             city={city}
             district={district}
-            zone={zone}
-            ward={ward}
-            focusBounds={focusBounds}
+            localityId={locality?.id ?? null}
             districtCount={overview.districts.length}
             stateTrips={stateTrips}
             timeline={value}
-            period={period}
             playing={playing}
             trips={tripState.trips}
             heatWindow={heatWindow}
             onSelectDistrict={selectDistrict}
-            onSelectZone={selectZone}
-            onSelectWard={selectWard}
+            onSelectLocality={selectLocality}
             onBack={backToState}
             onBackToDistrict={backToDistrict}
-            onBackToZone={backToZone}
             onSelectWindow={selectWindow}
             onTogglePlay={togglePlayback}
             onScrub={handleScrub}
@@ -341,7 +294,7 @@ export function DashboardPage() {
           anonymousAreas={ranked.anonymous}
           scopeName={scopeName}
           period={analyticsWindow}
-          isCity={Boolean(city?.hasWardData)}
+          isCity={Boolean(city?.hasLocalityData)}
         />
       </main>
 

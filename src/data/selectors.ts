@@ -1,7 +1,7 @@
 import type { CityDensity, District, RankedArea, TransitSlice, TransitProfileId } from "./types";
 import { PERIODS, type PeriodId, type SummaryWindow } from "./periods";
 import { CHENNAI_DISTRICT } from "./districts";
-import { wardScopeSeries, zoneScopeSeries, type PeriodSeries } from "./chennai-gcc";
+import { localityScopeSeries, type PeriodSeries } from "./chennai-localities";
 
 const MODES = ["Bus", "Metro", "Car", "Bike", "Walk"] as const;
 
@@ -151,23 +151,13 @@ function seriesToScope(
   };
 }
 
-/** Scope metrics for one GCC ward (all metrics from its real ward series). */
-export function wardMetrics(
-  ward: number,
+/** Scope metrics for one Chennai locality (all metrics from its locality series). */
+export function localityMetrics(
+  localityId: string,
   period: PeriodId,
   summaryWindow: SummaryWindow | null = null,
 ): ScopeMetrics | null {
-  const series = wardScopeSeries(ward);
-  return series ? seriesToScope(series, period, summaryWindow) : null;
-}
-
-/** Scope metrics for one GCC zone. */
-export function zoneMetrics(
-  zoneId: string,
-  period: PeriodId,
-  summaryWindow: SummaryWindow | null = null,
-): ScopeMetrics | null {
-  const series = zoneScopeSeries(zoneId);
+  const series = localityScopeSeries(localityId);
   return series ? seriesToScope(series, period, summaryWindow) : null;
 }
 
@@ -176,20 +166,18 @@ export function rankedAreas(
   city: CityDensity | null,
   districts: District[],
   period: PeriodId,
-  zoneId: string | null = null,
 ): { areas: RankedArea[]; anonymous: boolean } {
-  if (city?.hasWardData) {
-    const pool = city.wards.filter((ward) => !zoneId || ward.zoneId === zoneId);
+  if (city?.hasLocalityData) {
     return {
       anonymous: false,
-      areas: [...pool]
+      areas: [...city.localities]
         .sort((a, b) => b.series[period].congestion - a.series[period].congestion)
         .slice(0, 5)
-        .map((ward) => ({
-          id: `ward-${ward.ward}`,
-          name: `Ward ${ward.ward} · ${ward.zoneName}`,
-          trips: ward.series[period].trips,
-          congestion: ward.series[period].congestion,
+        .map((locality) => ({
+          id: locality.id,
+          name: locality.name,
+          trips: locality.series[period].trips,
+          congestion: locality.series[period].congestion,
           anonymous: false,
         })),
     };

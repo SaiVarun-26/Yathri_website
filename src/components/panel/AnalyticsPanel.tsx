@@ -123,7 +123,7 @@ export const AnalyticsPanel = memo(function AnalyticsPanel({
       <TopAreasCard areas={ranked} anonymous={anonymousAreas} isCity={isCity} />
 
       <p className="px-0.5 pb-1 text-[9.5px] leading-relaxed text-muted-foreground">
-        Counts rounded to the nearest 10. Zones with fewer than 25 trips are suppressed before
+        Counts rounded to the nearest 10. Areas with fewer than 25 trips are suppressed before
         publication.
       </p>
     </aside>

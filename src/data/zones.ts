@@ -1,14 +1,14 @@
 import { districtBoundsInRegion, regionBounds } from "./geography";
-import { GCC_BOUNDS, GCC_WARDS } from "./chennai-gcc";
+import { CHENNAI_BOUNDS, CHENNAI_LOCALITIES } from "./chennai-localities";
 import type { RegionId } from "./regions";
 import type { CityDensity, District } from "./types";
 
 /**
  * City view data for the active region.
  *
- * Greater Chennai Corporation (Tamil Nadu) is backed by real GCC zone and ward
- * boundaries. Other districts have no published zone/ward dataset in this app,
- * so they open as their real district boundary view without invented zones.
+ * Chennai (Tamil Nadu) is backed by real locality (neighbourhood) polygons.
+ * Other districts have no published locality dataset in this app, so they open
+ * as their real district boundary view without invented areas.
  */
 export function buildCityDensity(district: District, region: RegionId): CityDensity {
   const cacheKey = `${region}:${district.id}`;
@@ -19,10 +19,10 @@ export function buildCityDensity(district: District, region: RegionId): CityDens
   if (region === "tamilnadu" && district.id === "chennai") {
     city = {
       districtId: district.id,
-      name: "Greater Chennai Corporation",
-      bounds: GCC_BOUNDS,
-      hasWardData: true,
-      wards: GCC_WARDS,
+      name: "Chennai",
+      bounds: CHENNAI_BOUNDS,
+      hasLocalityData: true,
+      localities: CHENNAI_LOCALITIES,
     };
   } else {
     const b = districtBoundsInRegion(region, district.id) ?? regionBounds(region);
@@ -35,8 +35,8 @@ export function buildCityDensity(district: District, region: RegionId): CityDens
         [b.south - padLat, b.west - padLng],
         [b.north + padLat, b.east + padLng],
       ],
-      hasWardData: false,
-      wards: [],
+      hasLocalityData: false,
+      localities: [],
     };
   }
 

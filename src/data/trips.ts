@@ -114,9 +114,9 @@ export function matchesHeatWindow(trip: TripSummary, windowId: HeatWindowId, now
 }
 
 /**
- * Resolves district, zone and ward for each trip point from the active
- * region's polygon datasets (reverse geocoding). Points outside the region
- * are dropped: a trip without a district in this region is never guessed.
+ * Resolves district and locality for each trip point from the active region's
+ * polygon datasets (reverse geocoding). Points outside the region are dropped:
+ * a trip without a district in this region is never guessed.
  */
 function enrichTrips(trips: TripSummary[], region: RegionId): TripSummary[] {
   const cache = new Map<string, ReturnType<typeof reverseGeocode>>();
@@ -139,8 +139,8 @@ function enrichTrips(trips: TripSummary[], region: RegionId): TripSummary[] {
       districtId: location.districtId,
       districtName: location.districtName,
       corporation: location.corporation,
-      zoneId: location.zoneId,
-      ward: location.ward,
+      localityId: location.localityId,
+      localityName: location.localityName,
     });
   }
   return result;
@@ -247,7 +247,6 @@ export function buildHeatPoints(
   const points: [number, number, number][] = [];
   for (const trip of trips) {
     if (trip.districtId !== districtId) continue;
-    if (districtId === "chennai" && trip.ward == null) continue;
     if (!matchesHeatWindow(trip, windowId, now)) continue;
     points.push([trip.latitude, trip.longitude, intensity]);
   }
