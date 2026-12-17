@@ -24,6 +24,29 @@ export const PERIOD_BY_ID = Object.fromEntries(PERIODS.map((p) => [p.id, p])) as
   PeriodDefinition
 >;
 
+/** Time windows available for the trip-density heatmap. */
+export type HeatWindowId = PeriodId | "last24h" | "last7d";
+
+/** Summary windows that cover a full day or week (not a clock period). */
+export type SummaryWindow = "last24h" | "last7d";
+
+export interface TimeWindowDefinition {
+  id: HeatWindowId;
+  label: string;
+  range: string;
+  clock: string;
+}
+
+export const HEAT_WINDOWS: TimeWindowDefinition[] = [
+  ...PERIODS.map(({ id, label, range, clock }) => ({ id, label, range, clock })),
+  { id: "last24h", label: "Last 24 Hours", range: "rolling 24 hours", clock: "last 24 h" },
+  { id: "last7d", label: "Last 7 Days", range: "rolling 7 days", clock: "last 7 days" },
+];
+
+export const HEAT_WINDOW_BY_ID = Object.fromEntries(
+  HEAT_WINDOWS.map((window) => [window.id, window]),
+) as Record<HeatWindowId, TimeWindowDefinition>;
+
 /** Timeline values run 0 → 4 and wrap, one unit per period. */
 export function periodIndexAt(value: number): number {
   return Math.floor(((value % 4) + 4) % 4);

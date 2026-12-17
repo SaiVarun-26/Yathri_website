@@ -1,20 +1,53 @@
 {
   "rules": {
-    "users": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid == $uid || root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')",
-        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN'"
+    ".read": false,
+    ".write": false,
+
+    "traffic-data": {
+      "$region": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ((root.child('users').child(auth.uid).child('role').val() === 'viewer' || root.child('users').child(auth.uid).child('role').val() === 'district_admin' || root.child('users').child(auth.uid).child('role').val() === 'state_admin') && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))",
+        "districts": {
+          "$district": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ((root.child('users').child(auth.uid).child('role').val() === 'state_admin' || (root.child('users').child(auth.uid).child('role').val() === 'district_admin' && root.child('users').child(auth.uid).child('district').val() === $district)) && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))"
+          }
+        },
+        "cities": {
+          "$district": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ((root.child('users').child(auth.uid).child('role').val() === 'state_admin' || (root.child('users').child(auth.uid).child('role').val() === 'district_admin' && root.child('users').child(auth.uid).child('district').val() === $district)) && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))"
+          }
+        },
+        "heatmaps": {
+          "$district": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || ((root.child('users').child(auth.uid).child('role').val() === 'state_admin' || (root.child('users').child(auth.uid).child('role').val() === 'district_admin' && root.child('users').child(auth.uid).child('district').val() === $district)) && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))"
+          }
+        },
+        "analytics": {
+          ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'state_admin' && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))"
+        }
       }
     },
+
+    "users": {
+      ".read": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'super_admin'",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false,
+        "lastLogin": {
+          ".write": "auth != null && auth.uid === $uid && root.child('users').child($uid).child('active').val() === true"
+        }
+      }
+    },
+
     "audit_logs": {
-      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')",
-      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')"
+      "$region": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'state_admin' && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && (root.child('users').child(auth.uid).child('role').val() === 'super_admin' || (root.child('users').child(auth.uid).child('role').val() === 'state_admin' && (root.child('users').child(auth.uid).child('state').val() === $region || root.child('users').child(auth.uid).child('country').val() === $region)))"
+      }
     },
-    "mobility": {
+
+    "regions": {
       ".read": "auth != null",
-      ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() == 'SUPER_ADMIN' || root.child('users').child(auth.uid).child('role').val() == 'STATE_ADMIN')"
-    },
-    ".read": false,
-    ".write": false
+      ".write": "auth != null && root.child('users').child(auth.uid).child('active').val() === true && root.child('users').child(auth.uid).child('role').val() === 'super_admin'"
+    }
   }
 }

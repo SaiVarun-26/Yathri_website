@@ -1,4 +1,4 @@
-import { PERIODS, type PeriodDefinition, type PeriodId } from "@/data/periods";
+import { HEAT_WINDOWS, type HeatWindowId, type TimeWindowDefinition } from "@/data/periods";
 import {
   Select,
   SelectContent,
@@ -9,20 +9,20 @@ import {
 import { PlaybackControls } from "./PlaybackControls";
 
 interface TimeFilterProps {
-  period: PeriodDefinition;
+  window: TimeWindowDefinition;
   value: number;
   playing: boolean;
-  onSelectPeriod: (period: PeriodId) => void;
+  onSelectWindow: (window: HeatWindowId) => void;
   onToggle: () => void;
   onScrub: (value: number) => void;
 }
 
-/** Time-of-day selector and playback, floating over the city density map. */
+/** Time selector (periods, last 24 hours, last 7 days) and playback. */
 export function TimeFilter({
-  period,
+  window: activeWindow,
   value,
   playing,
-  onSelectPeriod,
+  onSelectWindow,
   onToggle,
   onScrub,
 }: TimeFilterProps) {
@@ -32,15 +32,18 @@ export function TimeFilter({
         <span className="text-[9px] font-semibold uppercase tracking-[0.13em] text-muted-foreground">
           Time of day
         </span>
-        <span className="num text-[9.5px] text-muted-foreground">{period.clock}</span>
+        <span className="num text-[9.5px] text-muted-foreground">{activeWindow.clock}</span>
       </div>
 
-      <Select value={period.id} onValueChange={(next) => onSelectPeriod(next as PeriodId)}>
+      <Select
+        value={activeWindow.id}
+        onValueChange={(next) => onSelectWindow(next as HeatWindowId)}
+      >
         <SelectTrigger className="mt-1.5 h-[30px] px-2">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {PERIODS.map((option) => (
+          {HEAT_WINDOWS.map((option) => (
             <SelectItem key={option.id} value={option.id}>
               <span className="flex w-full items-center justify-between gap-6">
                 <span className="font-medium">{option.label}</span>

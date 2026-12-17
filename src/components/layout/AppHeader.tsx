@@ -3,9 +3,11 @@ import { Landmark } from "lucide-react";
 
 interface AppHeaderProps {
   updatedAt: number;
+  /** Active jurisdiction; Tamil Nadu keeps the original header text. */
+  regionName?: string;
 }
 
-export const AppHeader = memo(function AppHeader({ updatedAt }: AppHeaderProps) {
+export const AppHeader = memo(function AppHeader({ updatedAt, regionName }: AppHeaderProps) {
   const updated = new Date(updatedAt);
   const dateLabel = updated.toLocaleDateString("en-GB", {
     day: "2-digit",
@@ -28,7 +30,7 @@ export const AppHeader = memo(function AppHeader({ updatedAt }: AppHeaderProps) 
         </div>
         <div className="min-w-0 leading-tight">
           <p className="text-[11px] font-medium text-muted-foreground">
-            Government of Tamil Nadu
+            Government of {regionName ?? "Tamil Nadu"}
           </p>
           <p className="text-[15px] font-medium text-foreground">
             Department of Transport

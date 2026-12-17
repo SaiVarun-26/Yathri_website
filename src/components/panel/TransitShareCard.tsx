@@ -1,5 +1,5 @@
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
-import type { PeriodDefinition } from "@/data/periods";
+import type { TimeWindowDefinition } from "@/data/periods";
 import type { TransitSlice } from "@/data/types";
 import { formatPercent } from "@/lib/format";
 
@@ -13,7 +13,7 @@ const MODE_COLORS: Record<string, string> = {
 
 interface TransitShareCardProps {
   slices: TransitSlice[];
-  period: PeriodDefinition;
+  period: TimeWindowDefinition;
 }
 
 export function TransitShareCard({ slices, period }: TransitShareCardProps) {

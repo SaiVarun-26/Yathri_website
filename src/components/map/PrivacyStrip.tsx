@@ -6,12 +6,12 @@ export function PrivacyStrip() {
       <span className="flex min-w-0 items-center gap-1.5">
         <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-600" />
         <span className="truncate">
-          Aggregated from anonymised travel summaries · k-anonymity ≥ 25 trips per zone · no
+          Aggregated from anonymised trip summaries · k-anonymity ≥ 25 trips per area · no
           individual routes or traces
         </span>
       </span>
       <span className="hidden shrink-0 sm:inline">
-        © OpenStreetMap contributors · Boundaries: Survey of India
+        © OpenStreetMap contributors · Boundaries: LGD/NIC Bharatmaps, GCC, OpenCity
       </span>
     </div>
   );

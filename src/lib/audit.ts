@@ -1,6 +1,7 @@
 import { push, ref, serverTimestamp, set } from "firebase/database";
 import { database } from "./firebase";
-import type { UserClaims } from "@/auth/roles";
+import type { OfficerClaims } from "@/auth/roles";
+import type { RegionId } from "@/data/regions";
 
 export interface AuditEntry {
   user: string;
@@ -11,14 +12,27 @@ export interface AuditEntry {
   newValue?: unknown;
 }
 
-export async function writeAuditLog(entry: AuditEntry, claims: UserClaims, uid: string | null) {
+/**
+ * Writes an audit entry under the jurisdiction node
+ *   audit_logs/{region}/{pushId}
+ * so region admins only see their own region's logs. Super Admin actions are
+ * stored under the region they operated on (or "global").
+ */
+export async function writeAuditLog(
+  entry: AuditEntry,
+  claims: OfficerClaims,
+  uid: string | null,
+  activeRegion?: RegionId | null,
+) {
   if (!database) return;
   try {
-    const logRef = push(ref(database, "audit_logs"));
+    const region = activeRegion ?? claims.region ?? claims.state ?? "global";
+    const logRef = push(ref(database, `audit_logs/${region}`));
     await set(logRef, {
       uid: uid ?? null,
       user: entry.user,
       role: entry.role || claims.role || null,
+      region,
       timestamp: serverTimestamp(),
       action: entry.action,
       resource: entry.resource,

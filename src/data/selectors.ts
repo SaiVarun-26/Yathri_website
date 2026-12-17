@@ -1,5 +1,7 @@
 import type { CityDensity, District, RankedArea, TransitSlice, TransitProfileId } from "./types";
-import type { PeriodId } from "./periods";
+import { PERIODS, type PeriodId, type SummaryWindow } from "./periods";
+import { CHENNAI_DISTRICT } from "./districts";
+import { wardScopeSeries, zoneScopeSeries, type PeriodSeries } from "./chennai-gcc";
 
 const MODES = ["Bus", "Metro", "Car", "Bike", "Walk"] as const;
 
@@ -51,7 +53,25 @@ export interface ScopeMetrics {
   isState: boolean;
 }
 
-export function stateMetrics(districts: District[], period: PeriodId): ScopeMetrics {
+export function stateMetrics(
+  districts: District[],
+  period: PeriodId,
+  summaryWindow: SummaryWindow | null = null,
+): ScopeMetrics {
+  if (summaryWindow) {
+    const day = districts.reduce((sum, d) => sum + d.tripsToday, 0);
+    const congestion = districts.reduce((sum, d) => sum + d.congestion * d.tripsToday, 0);
+    const speed = districts.reduce((sum, d) => sum + d.avgSpeed * d.tripsToday, 0);
+    return {
+      tripsToday: day,
+      trips: summaryWindow === "last7d" ? day * 7 : day,
+      congestion: Math.round(congestion / (day || 1)),
+      avgSpeed: Math.round((speed / (day || 1)) * 10) / 10,
+      transit: aggregateTransit(districts, period),
+      isState: true,
+    };
+  }
+
   const duration = districts.reduce((sum, d) => sum + d.periods[period].trips, 0);
   const day = districts.reduce((sum, d) => sum + d.tripsToday, 0);
   const congestion = districts.reduce(
@@ -73,7 +93,21 @@ export function stateMetrics(districts: District[], period: PeriodId): ScopeMetr
   };
 }
 
-export function districtMetrics(district: District, period: PeriodId): ScopeMetrics {
+export function districtMetrics(
+  district: District,
+  period: PeriodId,
+  summaryWindow: SummaryWindow | null = null,
+): ScopeMetrics {
+  if (summaryWindow) {
+    return {
+      tripsToday: district.tripsToday,
+      trips: summaryWindow === "last7d" ? district.tripsToday * 7 : district.tripsToday,
+      congestion: district.congestion,
+      avgSpeed: district.avgSpeed,
+      transit: transitSplit(district.transitProfile, period),
+      isState: false,
+    };
+  }
   const window = district.periods[period];
   return {
     tripsToday: district.tripsToday,
@@ -85,41 +119,93 @@ export function districtMetrics(district: District, period: PeriodId): ScopeMetr
   };
 }
 
+function seriesToScope(
+  series: PeriodSeries,
+  period: PeriodId,
+  summaryWindow: SummaryWindow | null,
+): ScopeMetrics {
+  let dayTrips = 0;
+  let congestionWeighted = 0;
+  let speedWeighted = 0;
+  for (const item of PERIODS) {
+    const sample = series[item.id];
+    dayTrips += sample.trips;
+    congestionWeighted += sample.congestion * sample.trips;
+    speedWeighted += sample.avgSpeed * sample.trips;
+  }
+  const dayCongestion = Math.round(congestionWeighted / (dayTrips || 1));
+  const daySpeed = Math.round((speedWeighted / (dayTrips || 1)) * 10) / 10;
+
+  const window = series[period];
+  return {
+    tripsToday: dayTrips,
+    trips: summaryWindow
+      ? summaryWindow === "last7d"
+        ? dayTrips * 7
+        : dayTrips
+      : window.trips,
+    congestion: summaryWindow ? dayCongestion : window.congestion,
+    avgSpeed: summaryWindow ? daySpeed : window.avgSpeed,
+    transit: transitSplit(CHENNAI_DISTRICT.transitProfile, period),
+    isState: false,
+  };
+}
+
+/** Scope metrics for one GCC ward (all metrics from its real ward series). */
+export function wardMetrics(
+  ward: number,
+  period: PeriodId,
+  summaryWindow: SummaryWindow | null = null,
+): ScopeMetrics | null {
+  const series = wardScopeSeries(ward);
+  return series ? seriesToScope(series, period, summaryWindow) : null;
+}
+
+/** Scope metrics for one GCC zone. */
+export function zoneMetrics(
+  zoneId: string,
+  period: PeriodId,
+  summaryWindow: SummaryWindow | null = null,
+): ScopeMetrics | null {
+  const series = zoneScopeSeries(zoneId);
+  return series ? seriesToScope(series, period, summaryWindow) : null;
+}
+
 /** Top five areas for the analytics panel, by congestion score. */
 export function rankedAreas(
   city: CityDensity | null,
   districts: District[],
   period: PeriodId,
+  zoneId: string | null = null,
 ): { areas: RankedArea[]; anonymous: boolean } {
-  if (!city) {
+  if (city?.hasWardData) {
+    const pool = city.wards.filter((ward) => !zoneId || ward.zoneId === zoneId);
     return {
       anonymous: false,
-      areas: [...districts]
-        .sort((a, b) => b.periods[period].congestion - a.periods[period].congestion)
+      areas: [...pool]
+        .sort((a, b) => b.series[period].congestion - a.series[period].congestion)
         .slice(0, 5)
-        .map((d) => ({
-          id: d.id,
-          name: d.name,
-          trips: d.periods[period].trips,
-          congestion: d.periods[period].congestion,
+        .map((ward) => ({
+          id: `ward-${ward.ward}`,
+          name: `Ward ${ward.ward} · ${ward.zoneName}`,
+          trips: ward.series[period].trips,
+          congestion: ward.series[period].congestion,
           anonymous: false,
         })),
     };
   }
 
-  const named = city.zones.filter((zone) => zone.name);
-  const pool = named.length > 0 ? named : city.zones;
   return {
-    anonymous: named.length === 0,
-    areas: [...pool]
-      .sort((a, b) => b.series[period].congestion - a.series[period].congestion)
+    anonymous: false,
+    areas: [...districts]
+      .sort((a, b) => b.periods[period].congestion - a.periods[period].congestion)
       .slice(0, 5)
-      .map((zone) => ({
-        id: zone.id,
-        name: zone.name ?? zone.code,
-        trips: zone.series[period].trips,
-        congestion: zone.series[period].congestion,
-        anonymous: !zone.name,
+      .map((d) => ({
+        id: d.id,
+        name: d.name,
+        trips: d.periods[period].trips,
+        congestion: d.periods[period].congestion,
+        anonymous: false,
       })),
   };
 }

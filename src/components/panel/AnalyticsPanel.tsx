@@ -1,5 +1,5 @@
 import { memo, useMemo, type ReactNode } from "react";
-import type { PeriodDefinition } from "@/data/periods";
+import type { TimeWindowDefinition } from "@/data/periods";
 import type { ScopeMetrics } from "@/data/selectors";
 import type { RankedArea } from "@/data/types";
 import { congestionColor, congestionLabel } from "@/lib/heat";
@@ -13,7 +13,7 @@ interface AnalyticsPanelProps {
   ranked: RankedArea[];
   anonymousAreas: boolean;
   scopeName: string;
-  period: PeriodDefinition;
+  period: TimeWindowDefinition;
   isCity: boolean;
 }
 

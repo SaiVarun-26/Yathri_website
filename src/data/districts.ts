@@ -1,5 +1,6 @@
 import { hashString, clamp } from "@/lib/utils";
-import { DISTRICT_FEATURES } from "./geography";
+import { REGION_DISTRICTS } from "./region-districts";
+import type { RegionId } from "./regions";
 import { PERIODS, type PeriodId } from "./periods";
 import type { District, TransitProfileId } from "./types";
 
@@ -52,6 +53,7 @@ const SEED: Record<string, DistrictSeed> = {
   nilgiris: { trips: 46380, congestion: 39, speed: 32, profile: "regional" },
   ariyalur: { trips: 42360, congestion: 34, speed: 45, profile: "regional" },
   perambalur: { trips: 39840, congestion: 33, speed: 46, profile: "regional" },
+  mayiladuthurai: { trips: 61800, congestion: 38, speed: 41, profile: "regional" },
 };
 
 /** District headquarters, used to anchor generated city density zones. */
@@ -158,12 +160,22 @@ function buildDistrict(id: string, name: string): District {
   };
 }
 
-export const DISTRICTS: District[] = DISTRICT_FEATURES.map((feature) =>
-  buildDistrict(feature.properties.id, feature.properties.name),
-).sort((a, b) => b.tripsToday - a.tripsToday);
+const regionDistrictCache = new Map<RegionId, District[]>();
 
-export const DISTRICT_BY_ID: Map<string, District> = new Map(DISTRICTS.map((d) => [d.id, d]));
+/** Districts with daily indicators for ONE region only (built on demand). */
+export function districtsForRegion(region: RegionId): District[] {
+  const cached = regionDistrictCache.get(region);
+  if (cached) return cached;
+  const list = (REGION_DISTRICTS[region] ?? []).map((info) => buildDistrict(info.id, info.name));
+  list.sort((a, b) => b.tripsToday - a.tripsToday);
+  regionDistrictCache.set(region, list);
+  return list;
+}
 
-export const CHENNAI_DISTRICT = DISTRICT_BY_ID.get("chennai")!;
+export function getDistrictById(region: RegionId, districtId: string): District | null {
+  return districtsForRegion(region).find((district) => district.id === districtId) ?? null;
+}
+
+export const CHENNAI_DISTRICT = districtsForRegion("tamilnadu").find((d) => d.id === "chennai")!;
 
 export { speedForCongestion };

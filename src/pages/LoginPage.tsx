@@ -35,7 +35,7 @@ export function LoginPage() {
             <Landmark strokeWidth={1.6} className="h-[16px] w-[16px]" />
           </div>
           <div className="leading-tight">
-            <p className="text-[11px] font-medium text-muted-foreground">Government of Tamil Nadu</p>
+            <p className="text-[11px] font-medium text-muted-foreground">Government of India</p>
             <p className="text-[13px] font-medium text-foreground">Department of Transport</p>
           </div>
         </div>

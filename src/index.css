@@ -228,6 +228,150 @@
   color: #94a3b8;
 }
 
+/* ---------------- District popup (single reusable popup) ---------------- */
+
+.leaflet-container path.leaflet-interactive {
+  cursor: pointer;
+}
+
+.district-popup-anchor {
+  position: absolute;
+  z-index: 650;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+}
+
+.district-popup-card {
+  width: 280px;
+  max-width: min(280px, calc(100vw - 24px));
+  padding: 12px 14px 11px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow:
+    0 18px 36px -16px rgba(16, 24, 40, 0.3),
+    0 4px 12px -4px rgba(16, 24, 40, 0.12);
+  pointer-events: auto;
+  transform-origin: 50% 100%;
+  animation: district-popup-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes district-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .district-popup-card {
+    animation: none;
+  }
+}
+
+.district-popup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.district-popup-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #0f172a;
+}
+
+.district-popup-meta {
+  font-size: 8.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.district-popup-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 9px 0 0;
+  border-top: 1px solid #eef2f6;
+}
+
+.district-popup-grid div {
+  min-width: 0;
+}
+
+.district-popup-grid dt {
+  font-size: 8.5px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.district-popup-grid dd {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.district-popup-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex: none;
+}
+
+.district-popup-unit {
+  font-size: 8.5px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.district-popup-link {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid #eef2f6;
+  background: transparent;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #2563eb;
+  text-align: left;
+  cursor: pointer;
+}
+
+.district-popup-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.district-popup-link:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Area labels over the density map. */
 .zone-label-anchor {
   background: transparent;
@@ -248,6 +392,26 @@
     0 1px 0 rgba(255, 255, 255, 0.95),
     0 0 6px rgba(255, 255, 255, 0.95),
     0 0 12px rgba(255, 255, 255, 0.8);
+}
+
+/* Clickable Greater Chennai Corporation zone labels. */
+.zone-label-anchor .zone-label--zone {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 2px 5px;
+  border: 1px solid rgba(148, 163, 184, 0.75);
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 9px;
+  line-height: 1.2;
+  text-shadow: none;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.1);
+}
+
+.zone-label-anchor .zone-label--zone:hover,
+.zone-label-anchor .zone-label--zone.is-selected {
+  border-color: #2563eb;
+  color: #1d4ed8;
 }
 
 /* ---------------- Timeline slider ---------------- */

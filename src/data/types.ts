@@ -22,24 +22,14 @@ export interface District {
 }
 
 /**
- * One anonymous aggregation zone. `name` is only populated for published
- * area-level aggregates; unnamed zones stay anonymous and are shown as `code`.
+ * One ward aggregate for a city with published administrative boundaries.
+ * Ward numbers follow the Greater Chennai Corporation delimited ward list.
  */
-export interface HeatZone {
-  id: string;
-  name: string | null;
-  code: string;
-  /** Base position, used for labels. */
-  lat: number;
-  lng: number;
-  series: Record<PeriodId, HeatSample>;
-}
-
-export interface HeatSample extends PeriodMetrics {
-  /** Normalised travel density, 0 – 1. */
-  density: number;
-  lat: number;
-  lng: number;
+export interface WardDensity {
+  ward: number;
+  zoneId: string;
+  zoneName: string;
+  series: Record<PeriodId, PeriodMetrics & { density: number }>;
 }
 
 export interface CityDensity {
@@ -47,7 +37,9 @@ export interface CityDensity {
   name: string;
   /** [[south, west], [north, east]] */
   bounds: [[number, number], [number, number]];
-  zones: HeatZone[];
+  /** True when official zone and ward boundaries are available. */
+  hasWardData: boolean;
+  wards: WardDensity[];
 }
 
 export interface StateOverview {
@@ -67,4 +59,21 @@ export interface RankedArea {
   trips: number;
   congestion: number;
   anonymous: boolean;
+}
+
+/**
+ * One anonymised trip summary point, as published by the mobility backend.
+ * district/zone/ward are added by reverse geocoding from polygon datasets.
+ */
+export interface TripSummary {
+  latitude: number;
+  longitude: number;
+  /** Epoch milliseconds. */
+  timestamp: number;
+  mode: string;
+  districtId?: string | null;
+  districtName?: string | null;
+  corporation?: string | null;
+  zoneId?: string | null;
+  ward?: number | null;
 }
