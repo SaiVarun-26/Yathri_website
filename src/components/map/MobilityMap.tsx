@@ -15,7 +15,6 @@ import {
   getDistrictFeatures,
   loadDistrictGeometry,
   pointInDistrict,
-  polygonsOf,
   regionBounds,
   type DistrictFeature,
 } from "@/data/geography";
@@ -26,7 +25,9 @@ import {
   buildDistrictHotspots,
   buildLocalityHotspots,
   buildStateHotspots,
+  type Hotspot,
 } from "@/data/hotspots";
+import { findHotspotAt, HOTSPOT_STYLES, type HotspotStyle } from "@/lib/heat";
 import {
   localityDayStats,
   localityFeature,
@@ -145,7 +146,10 @@ interface MapEventsProps {
   city: CityDensity | null;
   cityFeature: DistrictFeature | null;
   localityOpen: boolean;
+  hotspots: readonly Hotspot[];
+  hotspotStyle: HotspotStyle;
   onBack: () => void;
+  onSelectLocality: (localityId: string | null) => void;
   onCloseLocality: (localityId: string | null) => void;
 }
 
@@ -159,12 +163,33 @@ function MapEvents({
   city,
   cityFeature,
   localityOpen,
+  hotspots,
+  hotspotStyle,
   onBack,
+  onSelectLocality,
   onCloseLocality,
 }: MapEventsProps) {
   const map = useMap();
-  const stateRef = useRef({ city, cityFeature, localityOpen, onBack, onCloseLocality });
-  stateRef.current = { city, cityFeature, localityOpen, onBack, onCloseLocality };
+  const stateRef = useRef({
+    city,
+    cityFeature,
+    localityOpen,
+    hotspots,
+    hotspotStyle,
+    onBack,
+    onSelectLocality,
+    onCloseLocality,
+  });
+  stateRef.current = {
+    city,
+    cityFeature,
+    localityOpen,
+    hotspots,
+    hotspotStyle,
+    onBack,
+    onSelectLocality,
+    onCloseLocality,
+  };
 
   useEffect(() => {
     const handleClick = (event: L.LeafletMouseEvent) => {
@@ -179,6 +204,21 @@ function MapEvents({
         return;
       }
       const current = stateRef.current;
+
+      // A click on a locality hotspot opens that locality.
+      if (current.city?.hasLocalityData && current.hotspots.length > 0) {
+        const hit = findHotspotAt(
+          map,
+          current.hotspots,
+          event.containerPoint,
+          current.hotspotStyle,
+        );
+        if (hit && hit.kind === "locality") {
+          current.onSelectLocality(hit.id);
+          return;
+        }
+      }
+
       if (!current.city) return;
 
       const inside = current.cityFeature
@@ -354,21 +394,21 @@ export function MobilityMap({
     [hasLocalityData, heatWindow],
   );
 
-  const districtHeat = useMemo(() => {
-    if (!city || city.hasLocalityData || !districtFeature) return null;
-    const clip = polygonsOf(districtFeature.geometry).map((polygon) =>
-      polygon.map((ring) =>
-        (ring as number[][]).map(([lng, lat]) => [lat, lng] as [number, number]),
-      ),
-    );
-    const { points, max } = buildDistrictHotspots(
-      trips,
-      heatWindow,
-      city.districtId,
-      districtFeature,
-    );
-    return { points, max, clip };
-  }, [city, districtFeature, trips, heatWindow]);
+  const districtHotspots = useMemo(() => {
+    if (!city || city.hasLocalityData || !districtFeature || !district) return [];
+    return buildDistrictHotspots(districts, city.districtId, trips, heatWindow, districtFeature);
+  }, [city, district, districtFeature, districts, trips, heatWindow]);
+
+  const visibleHotspots = hasLocalityData
+    ? localityHotspots
+    : districtHotspots.length > 0
+      ? districtHotspots
+      : stateHotspots;
+  const hotspotStyle = hasLocalityData
+    ? HOTSPOT_STYLES.locality
+    : city
+      ? HOTSPOT_STYLES.district
+      : HOTSPOT_STYLES.state;
 
   useEffect(() => {
     if (geoError) console.error("GeoJSON load failed: district boundary chunk did not load");
@@ -424,22 +464,17 @@ export function MobilityMap({
           <>
             <HotspotLayer
               key={`city-${city?.districtId ?? region}`}
-              points={localityHotspots}
-              radius={30}
-              blur={26}
-              max={1.1}
+              hotspots={localityHotspots}
+              style={HOTSPOT_STYLES.locality}
             />
             <LocalityLayer selectedId={localityId} onSelect={onSelectLocality} />
           </>
-        ) : city && districtFeature && districtHeat ? (
+        ) : city && districtFeature ? (
           <>
             <HotspotLayer
               key={`district-${city.districtId}`}
-              points={districtHeat.points}
-              radius={26}
-              blur={22}
-              max={districtHeat.max}
-              clip={districtHeat.clip}
+              hotspots={districtHotspots}
+              style={HOTSPOT_STYLES.district}
             />
             <DistrictOutline feature={districtFeature} />
           </>
@@ -449,10 +484,8 @@ export function MobilityMap({
           <>
             <HotspotLayer
               key={`state-${region}`}
-              points={stateHotspots}
-              radius={42}
-              blur={34}
-              max={1.25}
+              hotspots={stateHotspots}
+              style={HOTSPOT_STYLES.state}
             />
             <DistrictLayer region={region} features={features} onSelect={onSelectDistrict} />
           </>
@@ -462,7 +495,10 @@ export function MobilityMap({
           city={city}
           cityFeature={cityFeature}
           localityOpen={Boolean(localityId)}
+          hotspots={visibleHotspots}
+          hotspotStyle={hotspotStyle}
           onBack={onBack}
+          onSelectLocality={onSelectLocality}
           onCloseLocality={onSelectLocality}
         />
 

@@ -1,6 +1,9 @@
 import { HEAT_STOPS } from "@/lib/heat";
 import { formatNumber } from "@/lib/utils";
 
+/** Sample circle diameter (px) for each legend step: size grows with traffic. */
+const LEGEND_SIZES = [8, 11, 15, 19, 24];
+
 export function HeatLegend() {
   return (
     <div className="w-[268px] rounded-lg border border-border bg-white px-3 py-2.5 shadow-card">
@@ -8,21 +11,26 @@ export function HeatLegend() {
         Traffic hotspot intensity
       </p>
       <div className="mt-2 grid grid-cols-5 gap-1">
-        {HEAT_STOPS.map((stop) => (
-          <div key={stop.label} className="min-w-0">
-            <div
-              className="h-2 w-full rounded-sm"
-              style={{ background: stop.color }}
-              aria-hidden
-            />
-            <p className="mt-1 truncate text-center text-[8px] font-medium leading-none text-muted-foreground">
+        {HEAT_STOPS.map((stop, index) => (
+          <div key={stop.label} className="flex min-w-0 flex-col items-center">
+            <div className="flex h-6 items-center justify-center" aria-hidden>
+              <span
+                className="inline-block rounded-full"
+                style={{
+                  width: LEGEND_SIZES[index],
+                  height: LEGEND_SIZES[index],
+                  background: `radial-gradient(circle, ${stop.color} 0%, ${stop.color} 45%, transparent 100%)`,
+                }}
+              />
+            </div>
+            <p className="mt-0.5 truncate text-center text-[8px] font-medium leading-none text-muted-foreground">
               {stop.label}
             </p>
           </div>
         ))}
       </div>
       <p className="mt-2 text-[9px] leading-none text-muted-foreground">
-        Circular hotspots · darker = more trips
+        One circle per locality · larger &amp; darker = more traffic
       </p>
     </div>
   );

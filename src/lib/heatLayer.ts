@@ -1,128 +1,343 @@
 import L from "leaflet";
+import {
+  hotspotOpacityAt,
+  hotspotRadiusAt,
+  hotspotRgbAt,
+  type HotspotStyle,
+} from "./heat";
 
 /**
- * Point-density heat layer for Leaflet.
+ * Individual circular hotspot layer for Leaflet.
  *
- * Adapted from Leaflet.heat / simpleheat (MIT, (c) 2014 Vladimir Agafonkin).
- * Every GPS point adds intensity; nearby points merge into one smooth density
- * field on a single canvas. No markers, no circles, no per-point React nodes.
- *
- * Added option `clip`: a list of polygons ([lat, lng] rings). After colouring,
- * the canvas is masked to these polygons, so heat never spills outside the
- * administrative boundary it belongs to.
+ * Every hotspot is ONE soft Gaussian circle on a single canvas: strong centre,
+ * fading edges, transparent outside. There is no density field, no grid, and
+ * no per-hotspot DOM node. When traffic changes, each circle eases to its new
+ * radius, opacity, and colour in ~420 ms with easeInOutCubic.
  */
 
-export type HeatLatLng = [number, number] | [number, number, number];
+export interface HotspotDatum {
+  id: string;
+  lat: number;
+  lng: number;
+  /** 0 – 1 traffic amount. */
+  intensity: number;
+}
 
-export interface HeatLayerOptions extends L.LayerOptions {
-  radius?: number;
-  blur?: number;
-  max?: number;
-  maxZoom?: number;
-  minOpacity?: number;
-  gradient?: Record<number, string>;
-  /** Polygons as arrays of rings ([lat, lng]); outer ring first, then holes. */
-  clip?: number[][][][] | null;
+export interface HotspotLayerOptions extends L.LayerOptions {
+  style?: HotspotStyle;
+  transitionMs?: number;
+  pane?: string;
+}
+
+type Rgb = [number, number, number];
+
+interface SpotStyle {
+  radius: number;
+  alpha: number;
+  color: Rgb;
+}
+
+interface AnimatedSpot {
+  id: string;
+  lat: number;
+  lng: number;
+  intensity: number;
+  from: SpotStyle;
+  to: SpotStyle;
+  start: number;
+  removing: boolean;
+}
+
+const FALLBACK_STYLE: HotspotStyle = {
+  minRadius: 8,
+  maxRadius: 34,
+  minOpacity: 0.4,
+  maxOpacity: 0.9,
+  referenceZoom: 11.25,
+};
+
+const DEFAULT_TRANSITION_MS = 420;
+const FADE_OUT_MS = 380;
+
+function easeInOutCubic(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 interface MapInternals {
-  _animating?: boolean;
   _getMapPanePos(): L.Point;
   _getCenterOffset(center: L.LatLng): L.Point;
-  getMaxZoom(): number;
 }
 
-const DEFAULTS = {
-  radius: 25,
-  blur: 15,
-  max: 1,
-  maxZoom: 18,
-  minOpacity: 0.05,
-  gradient: {
-    0.2: "#FFF59D",
-    0.4: "#FFC107",
-    0.6: "#FB8C00",
-    0.78: "#D32F2F",
-    0.9: "#7F0000",
-    1: "#140000",
-  },
-  pane: "overlayPane",
-};
+export class HotspotCanvasLayer extends L.Layer {
+  declare options: HotspotLayerOptions;
 
-export class HeatLayer extends L.Layer {
-  declare options: HeatLayerOptions;
-
-  private _latlngs: HeatLatLng[];
-  private _clip: number[][][][];
+  private _leafletMap: L.Map | null = null;
   private _canvas: HTMLCanvasElement | null = null;
   private _ctx: CanvasRenderingContext2D | null = null;
-  private _circle: HTMLCanvasElement | null = null;
-  private _grad: Uint8ClampedArray | null = null;
-  private _r = 0;
   private _width = 0;
   private _height = 0;
+  private _spots = new Map<string, AnimatedSpot>();
   private _frame: number | null = null;
   private _removeTimer: number | null = null;
-  private _heatMap: L.Map | null = null;
+  private _duration = DEFAULT_TRANSITION_MS;
 
-  constructor(points: HeatLatLng[] = [], options: HeatLayerOptions = {}) {
+  constructor(hotspots: HotspotDatum[] = [], options: HotspotLayerOptions = {}) {
     super();
-    L.setOptions(this, { ...DEFAULTS, ...options });
-    this._latlngs = points;
-    this._clip = options.clip ?? [];
-    this._ensureOptions();
+    L.setOptions(this, { pane: "overlayPane", transitionMs: DEFAULT_TRANSITION_MS, ...options });
+    this._duration = prefersReducedMotion()
+      ? 0
+      : (this.options.transitionMs ?? DEFAULT_TRANSITION_MS);
+    this._seed(hotspots);
   }
 
-  private _ensureOptions() {
-    const opts = this.options;
-    const radius = opts.radius ?? DEFAULTS.radius;
-    const blur = opts.blur ?? DEFAULTS.blur;
-    this._radius(radius, blur);
-    this._gradient(opts.gradient ?? DEFAULTS.gradient);
-    this._max = opts.max ?? DEFAULTS.max;
+  private get _style(): HotspotStyle {
+    return this.options.style ?? FALLBACK_STYLE;
   }
 
-  private _max = 1;
+  private _target(datum: HotspotDatum, zoom: number): SpotStyle {
+    const style = this._style;
+    return {
+      radius: hotspotRadiusAt(datum.intensity, style, zoom),
+      alpha: hotspotOpacityAt(datum.intensity, style),
+      color: hotspotRgbAt(datum.intensity),
+    };
+  }
 
-  setLatLngs(points: HeatLatLng[]): this {
-    this._latlngs = points;
-    this.redraw();
+  private _seed(hotspots: HotspotDatum[]) {
+    const zoom = this._leafletMap?.getZoom() ?? this._style.referenceZoom;
+    const now = performance.now();
+    for (const datum of hotspots) {
+      const target = this._target(datum, zoom);
+      this._spots.set(datum.id, {
+        id: datum.id,
+        lat: datum.lat,
+        lng: datum.lng,
+        intensity: datum.intensity,
+        from: { radius: target.radius * 0.55, alpha: 0, color: target.color },
+        to: target,
+        start: now,
+        removing: false,
+      });
+    }
+  }
+
+  /** Replaces the hotspot set; existing circles ease to their new targets. */
+  setHotspots(hotspots: HotspotDatum[]): this {
+    this._transition(hotspots);
+    this._scheduleDraw();
     return this;
   }
 
-  setClip(polygons: number[][][][] | null): this {
-    this._clip = polygons ?? [];
-    this.redraw();
-    return this;
+  private _styleAt(spot: AnimatedSpot, now: number): SpotStyle {
+    const p =
+      this._duration <= 0 ? 1 : Math.min(1, Math.max(0, (now - spot.start) / this._duration));
+    const e = easeInOutCubic(p);
+    return {
+      radius: lerp(spot.from.radius, spot.to.radius, e),
+      alpha: lerp(spot.from.alpha, spot.to.alpha, e),
+      color: [
+        lerp(spot.from.color[0], spot.to.color[0], e),
+        lerp(spot.from.color[1], spot.to.color[1], e),
+        lerp(spot.from.color[2], spot.to.color[2], e),
+      ],
+    };
   }
 
-  redraw(): this {
-    if (!this._heatMap || this._frame !== null) return this;
-    if ((this._heatMap as unknown as MapInternals)._animating) return this;
-    this._frame = L.Util.requestAnimFrame(this._redraw, this);
-    return this;
+  private _differs(a: SpotStyle, b: SpotStyle): boolean {
+    return (
+      Math.abs(a.radius - b.radius) > 0.05 ||
+      Math.abs(a.alpha - b.alpha) > 0.004 ||
+      Math.abs(a.color[0] - b.color[0]) +
+        Math.abs(a.color[1] - b.color[1]) +
+        Math.abs(a.color[2] - b.color[2]) >
+        1.5
+    );
+  }
+
+  private _transition(hotspots: HotspotDatum[]) {
+    const now = performance.now();
+    const zoom = this._leafletMap?.getZoom() ?? this._style.referenceZoom;
+    const byId = new Map(hotspots.map((item) => [item.id, item]));
+
+    for (const [id, spot] of this._spots) {
+      const datum = byId.get(id);
+      const current = this._styleAt(spot, now);
+
+      if (datum && !spot.removing) {
+        spot.lat = datum.lat;
+        spot.lng = datum.lng;
+        spot.intensity = datum.intensity;
+        const target = this._target(datum, zoom);
+        if (this._differs(current, target)) {
+          spot.from = current;
+          spot.to = target;
+          spot.start = now;
+        }
+      } else if (datum && spot.removing) {
+        // The hotspot came back before its fade-out ended.
+        spot.lat = datum.lat;
+        spot.lng = datum.lng;
+        spot.intensity = datum.intensity;
+        spot.removing = false;
+        spot.from = current;
+        spot.to = this._target(datum, zoom);
+        spot.start = now;
+      } else if (!spot.removing) {
+        spot.removing = true;
+        spot.from = current;
+        spot.to = { radius: current.radius * 0.82, alpha: 0, color: current.color };
+        spot.start = now;
+      }
+    }
+
+    for (const datum of hotspots) {
+      if (this._spots.has(datum.id)) continue;
+      const target = this._target(datum, zoom);
+      this._spots.set(datum.id, {
+        id: datum.id,
+        lat: datum.lat,
+        lng: datum.lng,
+        intensity: datum.intensity,
+        from: { radius: target.radius * 0.55, alpha: 0, color: target.color },
+        to: target,
+        start: now,
+        removing: false,
+      });
+    }
+  }
+
+  private _scheduleDraw() {
+    if (!this._leafletMap || this._frame !== null) return;
+    this._frame = L.Util.requestAnimFrame(this._tick, this);
+  }
+
+  private _tick() {
+    this._frame = null;
+    if (!this._leafletMap) return;
+
+    const now = performance.now();
+    const duration = this._duration;
+    let animating = false;
+
+    for (const [id, spot] of this._spots) {
+      const p = duration <= 0 ? 1 : (now - spot.start) / duration;
+      if (p < 1) animating = true;
+      else if (spot.removing) this._spots.delete(id);
+    }
+
+    this._draw(now);
+    if (animating) this._scheduleDraw();
+  }
+
+  private _draw(now: number) {
+    const map = this._leafletMap;
+    const ctx = this._ctx;
+    if (!map || !ctx) return;
+
+    ctx.clearRect(0, 0, this._width, this._height);
+
+    const spots = [...this._spots.values()];
+    // Draw weak circles first so strong hotspots sit on top.
+    spots.sort((a, b) => a.to.alpha - b.to.alpha || a.to.radius - b.to.radius);
+
+    for (const spot of spots) {
+      const style = this._styleAt(spot, now);
+      if (style.alpha <= 0.008 || style.radius <= 0.5) continue;
+
+      const point = map.latLngToContainerPoint([spot.lat, spot.lng]);
+      const r = style.radius;
+      if (
+        point.x + r < 0 ||
+        point.y + r < 0 ||
+        point.x - r > this._width ||
+        point.y - r > this._height
+      ) {
+        continue;
+      }
+
+      const R = Math.round(style.color[0]);
+      const G = Math.round(style.color[1]);
+      const B = Math.round(style.color[2]);
+      const a = style.alpha;
+      const rgba = (alpha: number) => `rgba(${R},${G},${B},${alpha.toFixed(3)})`;
+
+      // Gaussian-like falloff: strong centre, soft edge, fully transparent rim.
+      const gradient = ctx.createRadialGradient(point.x, point.y, 0, point.x, point.y, r);
+      gradient.addColorStop(0, rgba(a));
+      gradient.addColorStop(0.22, rgba(a * 0.84));
+      gradient.addColorStop(0.46, rgba(a * 0.46));
+      gradient.addColorStop(0.7, rgba(a * 0.17));
+      gradient.addColorStop(0.87, rgba(a * 0.045));
+      gradient.addColorStop(1, rgba(0));
+
+      ctx.fillStyle = gradient;
+      ctx.beginPath();
+      ctx.arc(point.x, point.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  private _initCanvas() {
+    const canvas = L.DomUtil.create(
+      "canvas",
+      "leaflet-hotspot-layer leaflet-layer gis-hotspot-layer",
+    ) as HTMLCanvasElement;
+    const originProp = L.DomUtil.testProp([
+      "transformOrigin",
+      "WebkitTransformOrigin",
+      "msTransformOrigin",
+    ]);
+    if (originProp) canvas.style[originProp as "transformOrigin"] = "50% 50%";
+
+    const size = this._leafletMap ? this._leafletMap.getSize() : L.point(0, 0);
+    canvas.width = size.x;
+    canvas.height = size.y;
+    this._width = size.x;
+    this._height = size.y;
+
+    const animated = Boolean(
+      this._leafletMap?.options.zoomAnimation && (L.Browser as { any3d?: boolean }).any3d,
+    );
+    L.DomUtil.addClass(canvas, `leaflet-zoom-${animated ? "animated" : "hide"}`);
+
+    this._canvas = canvas;
+    this._ctx = canvas.getContext("2d");
   }
 
   onAdd(map: L.Map): this {
-    this._heatMap = map;
+    this._leafletMap = map;
     if (this._removeTimer !== null) {
       window.clearTimeout(this._removeTimer);
       this._removeTimer = null;
     }
     if (!this._canvas) this._initCanvas();
+
     const pane = map.getPane(this.options.pane ?? "overlayPane") ?? map.getPanes().overlayPane;
-    if (this._canvas) {
-      const canvas = this._canvas;
+    const canvas = this._canvas;
+    if (canvas) {
       pane.appendChild(canvas);
       // Smooth cross-fade in when a new scope mounts.
-      canvas.style.transition = "opacity 380ms ease";
+      canvas.style.transition = `opacity ${FADE_OUT_MS}ms ease`;
       canvas.style.opacity = "0";
       L.Util.requestAnimFrame(() => {
         if (canvas.parentNode) canvas.style.opacity = "1";
       });
     }
+
     map.on("moveend", this._reset, this);
-    if (map.options.zoomAnimation && this._any3d()) {
+    map.on("resize", this._reset, this);
+    if (map.options.zoomAnimation && (L.Browser as { any3d?: boolean }).any3d) {
       map.on("zoomanim", this._animateZoom, this);
     }
     this._reset();
@@ -132,213 +347,70 @@ export class HeatLayer extends L.Layer {
   onRemove(map: L.Map): this {
     const canvas = this._canvas;
     map.off("moveend", this._reset, this);
+    map.off("resize", this._reset, this);
     map.off("zoomanim", this._animateZoom, this);
     if (this._frame !== null) {
       L.Util.cancelAnimFrame(this._frame);
       this._frame = null;
     }
-    this._heatMap = null;
+    this._leafletMap = null;
     if (canvas && canvas.parentNode) {
-      // Fade the old heatmap out before detaching its canvas.
+      // Fade the old hotspots out before detaching the canvas.
       canvas.style.opacity = "0";
       this._removeTimer = window.setTimeout(() => {
         this._removeTimer = null;
         const parent = canvas.parentNode;
         if (parent) parent.removeChild(canvas);
-      }, 380);
+      }, FADE_OUT_MS);
     }
     return this;
   }
 
-  private _any3d(): boolean {
-    return Boolean((L.Browser as { any3d?: boolean }).any3d);
-  }
-
-  private _initCanvas() {
-    const canvas = L.DomUtil.create(
-      "canvas",
-      "leaflet-heatmap-layer leaflet-layer gis-heat-layer",
-    ) as HTMLCanvasElement;
-    const originProp = L.DomUtil.testProp([
-      "transformOrigin",
-      "WebkitTransformOrigin",
-      "msTransformOrigin",
-    ]);
-    if (originProp) canvas.style[originProp as "transformOrigin"] = "50% 50%";
-
-    const size = this._heatMap ? this._heatMap.getSize() : L.point(0, 0);
-    canvas.width = size.x;
-    canvas.height = size.y;
-    this._width = size.x;
-    this._height = size.y;
-
-    const animated = Boolean(this._heatMap?.options.zoomAnimation && this._any3d());
-    L.DomUtil.addClass(canvas, `leaflet-zoom-${animated ? "animated" : "hide"}`);
-
-    this._canvas = canvas;
-    this._ctx = canvas.getContext("2d", { willReadFrequently: true });
-    this._ensureOptions();
-  }
-
-  /** Builds the soft circular brush (simpleheat radius). */
-  private _radius(radius: number, blur: number) {
-    const circle = document.createElement("canvas");
-    const ctx = circle.getContext("2d");
-    if (!ctx) return;
-    this._r = radius + blur;
-    circle.width = circle.height = this._r * 2;
-    ctx.shadowOffsetX = ctx.shadowOffsetY = 200;
-    ctx.shadowBlur = blur;
-    ctx.shadowColor = "black";
-    ctx.beginPath();
-    ctx.arc(this._r - 200, this._r - 200, radius, 0, Math.PI * 2, true);
-    ctx.closePath();
-    ctx.fill();
-    this._circle = circle;
-  }
-
-  /** Builds the colour lookup from the gradient stops. */
-  private _gradient(gradient: Record<number, string>) {
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    canvas.width = 1;
-    canvas.height = 256;
-    const linear = ctx.createLinearGradient(0, 0, 0, 256);
-    for (const key of Object.keys(gradient)) {
-      linear.addColorStop(Number(key), gradient[Number(key)]);
-    }
-    ctx.fillStyle = linear;
-    ctx.fillRect(0, 0, 1, 256);
-    this._grad = ctx.getImageData(0, 0, 1, 256).data;
-  }
-
   private _reset() {
-    if (!this._heatMap || !this._canvas) return;
-    const topLeft = this._heatMap.containerPointToLayerPoint([0, 0]);
-    L.DomUtil.setPosition(this._canvas, topLeft);
+    const map = this._leafletMap;
+    const canvas = this._canvas;
+    if (!map || !canvas) return;
 
-    const size = this._heatMap.getSize();
+    const topLeft = map.containerPointToLayerPoint([0, 0]);
+    L.DomUtil.setPosition(canvas, topLeft);
+
+    const size = map.getSize();
     if (this._width !== size.x) {
-      this._canvas.width = size.x;
+      canvas.width = size.x;
       this._width = size.x;
     }
     if (this._height !== size.y) {
-      this._canvas.height = size.y;
+      canvas.height = size.y;
       this._height = size.y;
     }
-    this._redraw();
-  }
 
-  private _redraw() {
-    this._frame = null;
-    const map = this._heatMap;
-    const ctx = this._ctx;
-    if (!map || !ctx) return;
-
-    const mapInternals = map as unknown as MapInternals;
-    const radius = this._r;
-    const size = map.getSize();
-    const padding = radius;
-    const bounds = new L.Bounds(L.point([-padding, -padding]), size.add([padding, padding]));
-    const max = this.options.max ?? this._max;
-    const maxZoom = this.options.maxZoom ?? map.getMaxZoom();
-    const zoomFactor = 1 / Math.pow(2, Math.max(0, Math.min(maxZoom - map.getZoom(), 12)));
-    const cell = radius / 2;
-
-    const panePos = mapInternals._getMapPanePos();
-    const offsetX = panePos.x % cell;
-    const offsetY = panePos.y % cell;
-
-    // Merge points that fall in the same small cell (Leaflet.heat algorithm).
-    const grid: ([number, number, number] | undefined)[][] = [];
-    const latlngs = this._latlngs;
-
-    for (let i = 0; i < latlngs.length; i += 1) {
-      const item = latlngs[i];
-      const point = map.latLngToContainerPoint([item[0], item[1]]);
-      if (!bounds.contains(point)) continue;
-
-      const x = Math.floor((point.x - offsetX) / cell) + 2;
-      const y = Math.floor((point.y - offsetY) / cell) + 2;
-      const weight = item.length > 2 ? Number(item[2]) : 1;
-      const scaled = weight * zoomFactor;
-
-      const row = grid[y] ?? (grid[y] = []);
-      const slot = row[x];
-      if (slot) {
-        slot[0] = (slot[0] * slot[2] + point.x * scaled) / (slot[2] + scaled);
-        slot[1] = (slot[1] * slot[2] + point.y * scaled) / (slot[2] + scaled);
-        slot[2] += scaled;
-      } else {
-        row[x] = [point.x, point.y, scaled];
+    // Snap every circle to the current zoom and map position.
+    const zoom = map.getZoom();
+    for (const [id, spot] of this._spots) {
+      if (spot.removing) {
+        this._spots.delete(id);
+        continue;
       }
+      const target = this._target(
+        { id: spot.id, lat: spot.lat, lng: spot.lng, intensity: spot.intensity },
+        zoom,
+      );
+      spot.from = target;
+      spot.to = target;
+      spot.start = 0;
     }
 
-    const data: [number, number, number][] = [];
-    for (const row of grid) {
-      if (!row) continue;
-      for (const slot of row) {
-        if (slot) data.push([Math.round(slot[0]), Math.round(slot[1]), Math.min(slot[2], max)]);
-      }
+    if (this._frame !== null) {
+      L.Util.cancelAnimFrame(this._frame);
+      this._frame = null;
     }
-    this._draw(data);
-  }
-
-  /** Draws the density field and masks it to the clip polygons. */
-  private _draw(data: [number, number, number][]) {
-    const ctx = this._ctx;
-    const canvas = this._canvas;
-    if (!ctx || !canvas || !this._circle || !this._grad) return;
-
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
-    ctx.clearRect(0, 0, this._width, this._height);
-
-    const minOpacity = this.options.minOpacity ?? DEFAULTS.minOpacity;
-    const max = this.options.max ?? this._max;
-    for (const [x, y, weight] of data) {
-      ctx.globalAlpha = Math.max(weight / (max || 1), minOpacity);
-      ctx.drawImage(this._circle, x - this._r, y - this._r);
-    }
-
-    const image = ctx.getImageData(0, 0, this._width, this._height);
-    const pixels = image.data;
-    const grad = this._grad;
-    for (let i = 3, len = pixels.length; i < len; i += 4) {
-      const alpha = 4 * pixels[i];
-      if (alpha) {
-        pixels[i - 3] = grad[alpha];
-        pixels[i - 2] = grad[alpha + 1];
-        pixels[i - 1] = grad[alpha + 2];
-      }
-    }
-    ctx.putImageData(image, 0, 0);
-
-    // Clip the heat canvas to the administrative boundary.
-    if (this._clip.length && this._heatMap) {
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "destination-in";
-      ctx.beginPath();
-      for (const polygon of this._clip) {
-        for (const ring of polygon) {
-          for (let i = 0; i < ring.length; i += 1) {
-            const point = this._heatMap.latLngToContainerPoint([ring[i][0], ring[i][1]]);
-            if (i === 0) ctx.moveTo(point.x, point.y);
-            else ctx.lineTo(point.x, point.y);
-          }
-          ctx.closePath();
-        }
-      }
-      ctx.fill("evenodd");
-      ctx.globalCompositeOperation = "source-over";
-    }
+    this._scheduleDraw();
   }
 
   private _animateZoom(e: L.ZoomAnimEvent) {
-    if (!this._canvas || !this._heatMap) return;
-    const mapInternals = this._heatMap as unknown as MapInternals;
-    const scale = this._heatMap.getZoomScale(e.zoom);
+    if (!this._canvas || !this._leafletMap) return;
+    const mapInternals = this._leafletMap as unknown as MapInternals;
+    const scale = this._leafletMap.getZoomScale(e.zoom);
     const offset = mapInternals
       ._getCenterOffset(e.center)
       .multiplyBy(-scale)
@@ -351,6 +423,9 @@ export class HeatLayer extends L.Layer {
   }
 }
 
-export function heatLayer(points: HeatLatLng[] = [], options: HeatLayerOptions = {}): HeatLayer {
-  return new HeatLayer(points, options);
+export function hotspotLayer(
+  hotspots: HotspotDatum[] = [],
+  options: HotspotLayerOptions = {},
+): HotspotCanvasLayer {
+  return new HotspotCanvasLayer(hotspots, options);
 }
