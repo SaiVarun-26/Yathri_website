@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { AppLoader } from "@/components/layout/AppLoader";
 import { MobilityMap } from "@/components/map/MobilityMap";
-import { AnalyticsPanel } from "@/components/panel/AnalyticsPanel";
+import { AnalyticsPanel, type PanelScope } from "@/components/panel/AnalyticsPanel";
 import { getDistrictById } from "@/data/districts";
 import { DEFAULT_REGION, REGIONS, regionName, type RegionId } from "@/data/regions";
 import {
@@ -24,6 +24,8 @@ import { useTimeline } from "@/hooks/useTimeline";
 import { useAuth } from "@/auth/AuthContext";
 import { isDistrictLocked, ROLE_LABELS } from "@/auth/roles";
 
+const SWITCH_MS = 200;
+
 export function DashboardPage() {
   const { logout, user, claims, activeRegion, canSwitchRegion, setActiveRegion } = useAuth();
   // Jurisdiction comes from the Firebase profile. Non-super-admin users are
@@ -43,6 +45,24 @@ export function DashboardPage() {
   const [localityId, setLocalityId] = useState<string | null>(null);
   const [summaryWindow, setSummaryWindow] = useState<SummaryWindow | null>(null);
   const city = useCityDensity(districtId, region);
+
+  // Brief cross-fade/skeleton state for scope changes (state <-> district <-> locality).
+  const [switching, setSwitching] = useState(false);
+  const switchTimer = useRef<number | null>(null);
+  const beginSwitch = useCallback(() => {
+    setSwitching(true);
+    if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+    switchTimer.current = window.setTimeout(() => {
+      switchTimer.current = null;
+      setSwitching(false);
+    }, SWITCH_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (switchTimer.current !== null) window.clearTimeout(switchTimer.current);
+    },
+    [],
+  );
 
   const [preloaded, setPreloaded] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -133,10 +153,25 @@ export function DashboardPage() {
       : stateMetrics(overview.districts, period.id, summaryWindow);
   }, [locality, district, overview.districts, period.id, summaryWindow]);
 
-  const ranked = useMemo(
-    () => rankedAreas(city, overview.districts, period.id),
-    [city, overview.districts, period.id],
-  );
+  // Analytics scope always mirrors what the map shows.
+  const scope: PanelScope = locality
+    ? "locality"
+    : district
+      ? city?.hasLocalityData
+        ? "city"
+        : "district"
+      : "state";
+
+  const ranked = useMemo(() => {
+    if (scope === "state") {
+      return rankedAreas(null, overview.districts, period.id);
+    }
+    if (scope === "city" || scope === "locality") {
+      return rankedAreas(city, overview.districts, period.id);
+    }
+    // District without a locality dataset: never show the whole state's list.
+    return { areas: [], anonymous: false };
+  }, [scope, city, overview.districts, period.id]);
 
   const scopeName = locality
     ? locality.name
@@ -158,36 +193,40 @@ export function DashboardPage() {
   const selectDistrict = useCallback(
     (id: string) => {
       if (lockedDistrict && id !== lockedDistrict) return;
+      beginSwitch();
       setDistrictId(id);
       setLocalityId(null);
       setSummaryWindow(null);
       seek(0);
     },
-    [seek, lockedDistrict],
+    [seek, lockedDistrict, beginSwitch],
   );
 
   const selectLocality = useCallback(
     (id: string | null) => {
+      beginSwitch();
       setLocalityId(id);
     },
-    [],
+    [beginSwitch],
   );
 
   const backToState = useCallback(() => {
     // District officers stay on their assigned district.
     if (!lockedDistrict) setDistrictId(null);
+    beginSwitch();
     setLocalityId(null);
     setSummaryWindow(null);
     pause();
     seek(0);
-  }, [pause, seek, lockedDistrict]);
+  }, [pause, seek, lockedDistrict, beginSwitch]);
 
   const backToDistrict = useCallback(() => {
+    beginSwitch();
     setLocalityId(null);
     setSummaryWindow(null);
     pause();
     seek(0);
-  }, [pause, seek]);
+  }, [pause, seek, beginSwitch]);
 
   /** Time filter: period windows drive the timeline; 24 h / 7 d are summary windows. */
   const selectWindow = useCallback(
@@ -270,6 +309,7 @@ export function DashboardPage() {
             region={region}
             city={city}
             district={district}
+            districts={overview.districts}
             localityId={locality?.id ?? null}
             districtCount={overview.districts.length}
             stateTrips={stateTrips}
@@ -277,6 +317,7 @@ export function DashboardPage() {
             playing={playing}
             trips={tripState.trips}
             heatWindow={heatWindow}
+            switching={switching}
             onSelectDistrict={selectDistrict}
             onSelectLocality={selectLocality}
             onBack={backToState}
@@ -294,7 +335,8 @@ export function DashboardPage() {
           anonymousAreas={ranked.anonymous}
           scopeName={scopeName}
           period={analyticsWindow}
-          isCity={Boolean(city?.hasLocalityData)}
+          scope={scope}
+          switching={switching}
         />
       </main>
 

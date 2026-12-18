@@ -4,49 +4,35 @@ export interface HeatStop {
 }
 
 /**
- * Density ramp for the GIS heatmap:
- * low -> light yellow, then orange, red, dark red, almost black.
+ * Circular hotspot ramp (red family only):
+ * very light red -> light red -> red -> dark red -> deep crimson.
+ * No blue, no rainbow, no yellow.
  */
 export const HEAT_STOPS: HeatStop[] = [
-  { label: "Very Low", color: "#FEF3A0" },
-  { label: "Low", color: "#FACC15" },
-  { label: "Medium", color: "#FB923C" },
-  { label: "High", color: "#DC2626" },
+  { label: "Very Low", color: "#FEE2E2" },
+  { label: "Low", color: "#FCA5A5" },
+  { label: "Medium", color: "#EF4444" },
+  { label: "High", color: "#B91C1C" },
   { label: "Extreme", color: "#7F1D1D" },
 ];
 
-/** One fill colour for a whole locality polygon from its density (0 – 1). */
-export function heatFillColor(density: number): string {
-  if (density >= 0.8) return HEAT_STOPS[4].color;
-  if (density >= 0.6) return HEAT_STOPS[3].color;
-  if (density >= 0.4) return HEAT_STOPS[2].color;
-  if (density >= 0.2) return HEAT_STOPS[1].color;
-  return HEAT_STOPS[0].color;
-}
-
-/** Leaflet.heat gradient stops (0 – 1 density). */
+/** Leaflet.heat gradient stops (0 – 1 density) using the red hotspot ramp. */
 export const HEAT_GRADIENT: Record<number, string> = {
-  0.0: "#FFFDE7",
-  0.15: "#FFF176",
-  0.3: "#FFB300",
-  0.45: "#F4511E",
-  0.56: "#C62828",
-  0.66: "#7F0000",
-  0.76: "#2A0000",
-  0.86: "#140000",
-  1.0: "#0A0000",
+  0.0: "#FEE2E2",
+  0.2: "#FCA5A5",
+  0.45: "#EF4444",
+  0.68: "#B91C1C",
+  0.86: "#7F1D1D",
+  1.0: "#5C0A0A",
 };
 
 /** CSS linear gradient for the legend bar. */
 export const HEAT_LEGEND_GRADIENT = `linear-gradient(90deg, ${[
-  [0, "#FFFDE7"],
-  [0.15, "#FFF176"],
-  [0.3, "#FFB300"],
-  [0.45, "#F4511E"],
-  [0.56, "#C62828"],
-  [0.66, "#7F0000"],
-  [0.86, "#140000"],
-  [1, "#0A0000"],
+  [0, "#FEE2E2"],
+  [0.25, "#FCA5A5"],
+  [0.5, "#EF4444"],
+  [0.75, "#B91C1C"],
+  [1, "#7F1D1D"],
 ]
   .map(([at, color]) => `${color} ${Number(at) * 100}%`)
   .join(", ")})`;

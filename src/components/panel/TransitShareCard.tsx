@@ -18,6 +18,9 @@ interface TransitShareCardProps {
 
 export function TransitShareCard({ slices, period }: TransitShareCardProps) {
   const dominant = slices.reduce((best, slice) => (slice.share > best.share ? slice : best), slices[0]);
+  const reduceMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   return (
     <div className="rounded-lg border border-border bg-card p-3.5 shadow-card">
@@ -41,7 +44,9 @@ export function TransitShareCard({ slices, period }: TransitShareCardProps) {
                 paddingAngle={1.5}
                 stroke="#ffffff"
                 strokeWidth={1.5}
-                isAnimationActive={false}
+                isAnimationActive={!reduceMotion}
+                animationDuration={450}
+                animationEasing="ease-out"
               >
                 {slices.map((slice) => (
                   <Cell key={slice.mode} fill={MODE_COLORS[slice.mode] ?? "#94A3B8"} />
@@ -73,7 +78,7 @@ export function TransitShareCard({ slices, period }: TransitShareCardProps) {
                 />
                 {slice.mode}
               </span>
-              <span className="num text-[11.5px] font-medium tabular-nums text-muted-foreground">
+              <span className="num text-[11.5px] font-medium tabular-nums text-muted-foreground transition-colors duration-300">
                 {formatPercent(slice.share)}
               </span>
             </div>

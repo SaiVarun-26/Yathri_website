@@ -14,6 +14,7 @@ import {
   getDistrictFeature,
   getDistrictFeatures,
   loadDistrictGeometry,
+  pointInDistrict,
   polygonsOf,
   regionBounds,
   type DistrictFeature,
@@ -21,18 +22,19 @@ import {
 import type { RegionId } from "@/data/regions";
 import { HEAT_WINDOW_BY_ID, type HeatWindowId } from "@/data/periods";
 import type { CityDensity, District, TripSummary } from "@/data/types";
-import { buildHeatPoints } from "@/data/trips";
+import {
+  buildDistrictHotspots,
+  buildLocalityHotspots,
+  buildStateHotspots,
+} from "@/data/hotspots";
 import {
   localityDayStats,
   localityFeature,
   type LocalityDayStats,
   type LocalityFeature,
 } from "@/data/chennai-localities";
-import { getDistrictById } from "@/data/districts";
-import { HEAT_GRADIENT } from "@/lib/heat";
-import { heatLayer, type HeatLayer } from "@/lib/heatLayer";
+import { HotspotLayer } from "./HotspotLayer";
 import { DistrictLayer } from "./DistrictLayer";
-import { DistrictPopup } from "./DistrictPopup";
 import { LocalityLayer } from "./LocalityLayer";
 import { LocalityPopup } from "./LocalityPopup";
 import { LocalitySearch } from "./LocalitySearch";
@@ -46,6 +48,9 @@ const FALLBACK_BOUNDS: [[number, number], [number, number]] = [
   [6.6, 75.2],
   [15.2, 82.8],
 ];
+
+const FRAME_DURATION_S = 0.5;
+const FRAME_PADDING = 20;
 
 interface MapControllerProps {
   bounds: [[number, number], [number, number]] | null;
@@ -72,27 +77,27 @@ function MapController({ bounds }: MapControllerProps) {
 
       if (animate && !reduceMotion) {
         map.flyToBounds(target, {
-          padding: [20, 20],
-          duration: 1.5,
-          easeLinearity: 0.26,
+          padding: [FRAME_PADDING, FRAME_PADDING],
+          duration: FRAME_DURATION_S,
+          easeLinearity: 0.25,
         });
 
         // Frames can be throttled (background tab, reduced motion). Land on the
         // target view even if the fly animation never receives a frame.
         window.setTimeout(() => {
           if (!map.getContainer().isConnected) return;
-          const targetZoom = map.getBoundsZoom(target, false, L.point(20, 20));
+          const targetZoom = map.getBoundsZoom(target, false, L.point(FRAME_PADDING, FRAME_PADDING));
           const targetCenter = target.getCenter();
           const remaining = map
             .project(targetCenter, targetZoom)
             .distanceTo(map.project(map.getCenter(), map.getZoom()));
           if (remaining > 4 || Math.abs(map.getZoom() - targetZoom) > 0.01) {
-            map.fitBounds(target, { padding: [20, 20], animate: false });
+            map.fitBounds(target, { padding: [FRAME_PADDING, FRAME_PADDING], animate: false });
           }
-        }, 1700);
+        }, FRAME_DURATION_S * 1000 + 180);
       } else {
         map.invalidateSize({ animate: false });
-        map.fitBounds(target, { padding: [20, 20], animate: false });
+        map.fitBounds(target, { padding: [FRAME_PADDING, FRAME_PADDING], animate: false });
       }
     },
     [map],
@@ -136,6 +141,62 @@ function MapController({ bounds }: MapControllerProps) {
   return null;
 }
 
+interface MapEventsProps {
+  city: CityDensity | null;
+  cityFeature: DistrictFeature | null;
+  localityOpen: boolean;
+  onBack: () => void;
+  onCloseLocality: (localityId: string | null) => void;
+}
+
+/**
+ * Map click rules:
+ * - State view: clicks on empty map do nothing.
+ * - District view: a click outside the selected district returns to the state.
+ * - District view with locality data: a click inside the district closes the popup.
+ */
+function MapEvents({
+  city,
+  cityFeature,
+  localityOpen,
+  onBack,
+  onCloseLocality,
+}: MapEventsProps) {
+  const map = useMap();
+  const stateRef = useRef({ city, cityFeature, localityOpen, onBack, onCloseLocality });
+  stateRef.current = { city, cityFeature, localityOpen, onBack, onCloseLocality };
+
+  useEffect(() => {
+    const handleClick = (event: L.LeafletMouseEvent) => {
+      const target = event.originalEvent?.target as Element | null;
+      if (
+        target &&
+        typeof target.closest === "function" &&
+        target.closest(
+          ".leaflet-interactive, .district-popup-anchor, .district-popup-card, .leaflet-popup, .leaflet-control, .locality-search",
+        )
+      ) {
+        return;
+      }
+      const current = stateRef.current;
+      if (!current.city) return;
+
+      const inside = current.cityFeature
+        ? pointInDistrict(current.cityFeature, event.latlng.lng, event.latlng.lat)
+        : L.latLngBounds(current.city.bounds).contains(event.latlng);
+
+      if (!inside) current.onBack();
+      else if (current.localityOpen) current.onCloseLocality(null);
+    };
+    map.on("click", handleClick);
+    return () => {
+      map.off("click", handleClick);
+    };
+  }, [map]);
+
+  return null;
+}
+
 /** Real district boundary shown when no locality dataset is published for a district. */
 function DistrictOutline({ feature }: { feature: DistrictFeature | null }) {
   const data = useMemo<FeatureCollection | null>(
@@ -150,70 +211,12 @@ function DistrictOutline({ feature }: { feature: DistrictFeature | null }) {
       interactive={false}
       style={{
         color: "#1D4ED8",
-        weight: 2,
-        fillColor: "#DBEAFE",
-        fillOpacity: 0.35,
+        weight: 1.6,
+        fillColor: "#1D4ED8",
+        fillOpacity: 0.03,
       }}
     />
   );
-}
-
-/** Single canvas heat layer for a non-Chennai district, clipped to its boundary. */
-function DistrictHeat({
-  feature,
-  districtId,
-  trips,
-  heatWindow,
-}: {
-  feature: DistrictFeature;
-  districtId: string;
-  trips: TripSummary[];
-  heatWindow: HeatWindowId;
-}) {
-  const map = useMap();
-  const layerRef = useRef<HeatLayer | null>(null);
-
-  const clip = useMemo<number[][][][]>(
-    () =>
-      polygonsOf(feature.geometry).map((polygon) =>
-        polygon.map((ring) =>
-          (ring as number[][]).map(([lng, lat]) => [lat, lng] as [number, number]),
-        ),
-      ),
-    [feature],
-  );
-
-  const points = useMemo(
-    () => buildHeatPoints(trips, heatWindow, districtId),
-    [trips, heatWindow, districtId],
-  );
-
-  useEffect(() => {
-    const heat = heatLayer(points, {
-      radius: 14,
-      blur: 12,
-      max: 24,
-      maxZoom: 11,
-      minOpacity: 0.02,
-      gradient: HEAT_GRADIENT,
-      clip,
-      pane: "overlayPane",
-    }).addTo(map);
-    layerRef.current = heat;
-    return () => {
-      map.removeLayer(heat);
-      layerRef.current = null;
-    };
-    // Points are applied by the update effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, clip]);
-
-  useEffect(() => {
-    layerRef.current?.setLatLngs(points);
-    console.info(`✓ Heat layer updated: ${points.length} trip points · ${heatWindow}`);
-  }, [points, heatWindow]);
-
-  return null;
 }
 
 interface MobilityMapProps {
@@ -221,6 +224,7 @@ interface MobilityMapProps {
   region: RegionId;
   city: CityDensity | null;
   district: District | null;
+  districts: District[];
   localityId: string | null;
   districtCount: number;
   stateTrips: number;
@@ -228,6 +232,7 @@ interface MobilityMapProps {
   playing: boolean;
   trips: TripSummary[];
   heatWindow: HeatWindowId;
+  switching?: boolean;
   onSelectDistrict: (districtId: string) => void;
   onSelectLocality: (localityId: string | null) => void;
   onBack: () => void;
@@ -242,6 +247,7 @@ export function MobilityMap({
   region,
   city,
   district,
+  districts,
   localityId,
   districtCount,
   stateTrips,
@@ -249,6 +255,7 @@ export function MobilityMap({
   playing,
   trips,
   heatWindow,
+  switching = false,
   onSelectDistrict,
   onSelectLocality,
   onBack,
@@ -264,8 +271,6 @@ export function MobilityMap({
     getDistrictFeatures(region),
   );
   const [geoError, setGeoError] = useState(false);
-  // One shared district selection drives the statewide single popup.
-  const [selectedDistrictId, setSelectedDistrictId] = useState<string | null>(null);
 
   // District boundaries are lazy-loaded for the ACTIVE REGION only and cached.
   useEffect(() => {
@@ -290,47 +295,22 @@ export function MobilityMap({
   }, [region, geoRegion, features]);
 
   const geoReady = geoRegion === region && Boolean(features && features.length > 0);
-  const districtFeature =
-    city && !city.hasLocalityData ? (getDistrictFeature(region, city.districtId) ?? null) : null;
-
+  const cityFeature = city ? (getDistrictFeature(region, city.districtId) ?? null) : null;
+  const districtFeature = city && !city.hasLocalityData ? cityFeature : null;
   const inCityView = Boolean(city);
+  const hasLocalityData = Boolean(city?.hasLocalityData);
 
-  // Closing the statewide popup when entering a city view or switching region prevents stale popups.
+  // Escape: close the open locality popup first, otherwise return to the state.
   useEffect(() => {
-    if (inCityView) setSelectedDistrictId(null);
-  }, [inCityView]);
-
-  useEffect(() => {
-    setSelectedDistrictId(null);
-  }, [region]);
-
-  // Escape closes the open popup (district or locality).
-  useEffect(() => {
-    if (!selectedDistrictId && !localityId) return;
+    if (!inCityView) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setSelectedDistrictId(null);
       if (localityId) onSelectLocality(null);
+      else onBack();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedDistrictId, localityId, onSelectLocality]);
-
-  const selectedFeature = useMemo(
-    () =>
-      selectedDistrictId && geoReady && features
-        ? (getDistrictFeature(region, selectedDistrictId) ?? null)
-        : null,
-    [selectedDistrictId, geoReady, features, region],
-  );
-  const selectedDistrict = useMemo(
-    () => (selectedDistrictId ? getDistrictById(region, selectedDistrictId) : null),
-    [selectedDistrictId, region],
-  );
-
-  const handleDistrictSelect = useCallback((districtId: string | null) => {
-    setSelectedDistrictId(districtId);
-  }, []);
+  }, [inCityView, localityId, onSelectLocality, onBack]);
 
   const selectedLocality = useMemo(() => {
     if (!city?.hasLocalityData || !localityId) return null;
@@ -363,6 +343,33 @@ export function MobilityMap({
     [region],
   );
 
+  // ---- Heatmap data (memoized per scope + time window) ----
+  const stateHotspots = useMemo(() => {
+    if (!geoReady || !features) return [];
+    return buildStateHotspots(features, districts, heatWindow);
+  }, [geoReady, features, districts, heatWindow]);
+
+  const localityHotspots = useMemo(
+    () => (hasLocalityData ? buildLocalityHotspots(heatWindow) : []),
+    [hasLocalityData, heatWindow],
+  );
+
+  const districtHeat = useMemo(() => {
+    if (!city || city.hasLocalityData || !districtFeature) return null;
+    const clip = polygonsOf(districtFeature.geometry).map((polygon) =>
+      polygon.map((ring) =>
+        (ring as number[][]).map(([lng, lat]) => [lat, lng] as [number, number]),
+      ),
+    );
+    const { points, max } = buildDistrictHotspots(
+      trips,
+      heatWindow,
+      city.districtId,
+      districtFeature,
+    );
+    return { points, max, clip };
+  }, [city, districtFeature, trips, heatWindow]);
+
   useEffect(() => {
     if (geoError) console.error("GeoJSON load failed: district boundary chunk did not load");
   }, [geoError]);
@@ -379,7 +386,11 @@ export function MobilityMap({
   const localityName = selectedLocality?.locality.name ?? null;
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#eef1f5]">
+    <div
+      className={`relative h-full w-full overflow-hidden bg-[#eef1f5] ${
+        switching ? "map-switching" : ""
+      }`}
+    >
       <MapContainer
         center={[10.8, 78.7]}
         zoom={7}
@@ -409,47 +420,58 @@ export function MobilityMap({
 
         <MapController bounds={city?.bounds ?? regionLatLngBounds} />
 
-        {city?.hasLocalityData ? (
-          <LocalityLayer
-            heatWindow={heatWindow}
-            selectedId={localityId}
-            onSelect={onSelectLocality}
-          />
-        ) : city && districtFeature ? (
+        {hasLocalityData ? (
           <>
-            <DistrictOutline feature={districtFeature} />
-            <DistrictHeat
-              feature={districtFeature}
-              districtId={city.districtId}
-              trips={trips}
-              heatWindow={heatWindow}
+            <HotspotLayer
+              key={`city-${city?.districtId ?? region}`}
+              points={localityHotspots}
+              radius={30}
+              blur={26}
+              max={1.1}
             />
+            <LocalityLayer selectedId={localityId} onSelect={onSelectLocality} />
+          </>
+        ) : city && districtFeature && districtHeat ? (
+          <>
+            <HotspotLayer
+              key={`district-${city.districtId}`}
+              points={districtHeat.points}
+              radius={26}
+              blur={22}
+              max={districtHeat.max}
+              clip={districtHeat.clip}
+            />
+            <DistrictOutline feature={districtFeature} />
           </>
         ) : city ? (
           <DistrictOutline feature={null} />
         ) : geoReady && features ? (
-          <DistrictLayer
-            region={region}
-            features={features}
-            selectedId={selectedDistrictId}
-            onSelect={handleDistrictSelect}
-          />
+          <>
+            <HotspotLayer
+              key={`state-${region}`}
+              points={stateHotspots}
+              radius={42}
+              blur={34}
+              max={1.25}
+            />
+            <DistrictLayer region={region} features={features} onSelect={onSelectDistrict} />
+          </>
         ) : null}
 
-        {city?.hasLocalityData && selectedLocality ? (
+        <MapEvents
+          city={city}
+          cityFeature={cityFeature}
+          localityOpen={Boolean(localityId)}
+          onBack={onBack}
+          onCloseLocality={onSelectLocality}
+        />
+
+        {hasLocalityData && selectedLocality ? (
           <LocalityPopup
             locality={selectedLocality.locality}
             feature={selectedLocality.feature}
             stats={selectedLocality.stats}
             onOpenAreaView={openLocalityArea}
-          />
-        ) : null}
-
-        {!city && selectedDistrict && selectedFeature ? (
-          <DistrictPopup
-            district={selectedDistrict}
-            feature={selectedFeature}
-            onOpenCityView={onSelectDistrict}
           />
         ) : null}
 
@@ -461,24 +483,24 @@ export function MobilityMap({
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col items-start gap-2">
             <MapBreadcrumb
+              region={region}
               district={district}
               localityName={localityName}
               onBack={onBack}
               onBackToDistrict={onBackToDistrict}
             />
             <div className="pointer-events-auto flex flex-col items-start gap-2">
-              {city ? (
-                <TimeFilter
-                  window={HEAT_WINDOW_BY_ID[heatWindow]}
-                  value={timeline}
-                  playing={playing}
-                  onSelectWindow={onSelectWindow}
-                  onToggle={onTogglePlay}
-                  onScrub={onScrub}
-                />
-              ) : (
+              {!city ? (
                 <StateSummary districtCount={districtCount} totalTrips={stateTrips} />
-              )}
+              ) : null}
+              <TimeFilter
+                window={HEAT_WINDOW_BY_ID[heatWindow]}
+                value={timeline}
+                playing={playing}
+                onSelectWindow={onSelectWindow}
+                onToggle={onTogglePlay}
+                onScrub={onScrub}
+              />
               {city && !city.hasLocalityData ? (
                 <div className="w-[268px] rounded-lg border border-border bg-white px-3 py-2.5 text-[10px] leading-snug text-muted-foreground shadow-card">
                   Official locality boundaries are available for Chennai only. Showing the{" "}
@@ -488,17 +510,15 @@ export function MobilityMap({
             </div>
           </div>
 
-          {city?.hasLocalityData ? (
+          {hasLocalityData && city ? (
             <LocalitySearch localities={city.localities} onSelect={onSelectLocality} />
           ) : null}
         </div>
 
         <div className="mt-auto">
-          {city ? (
-            <div className="pointer-events-auto w-fit">
-              <HeatLegend />
-            </div>
-          ) : null}
+          <div className="pointer-events-auto w-fit">
+            <HeatLegend />
+          </div>
         </div>
       </div>
 
@@ -514,3 +534,4 @@ export function MobilityMap({
     </div>
   );
 }
+

@@ -62,6 +62,7 @@ export class HeatLayer extends L.Layer {
   private _width = 0;
   private _height = 0;
   private _frame: number | null = null;
+  private _removeTimer: number | null = null;
   private _heatMap: L.Map | null = null;
 
   constructor(points: HeatLatLng[] = [], options: HeatLayerOptions = {}) {
@@ -104,9 +105,22 @@ export class HeatLayer extends L.Layer {
 
   onAdd(map: L.Map): this {
     this._heatMap = map;
+    if (this._removeTimer !== null) {
+      window.clearTimeout(this._removeTimer);
+      this._removeTimer = null;
+    }
     if (!this._canvas) this._initCanvas();
     const pane = map.getPane(this.options.pane ?? "overlayPane") ?? map.getPanes().overlayPane;
-    if (this._canvas) pane.appendChild(this._canvas);
+    if (this._canvas) {
+      const canvas = this._canvas;
+      pane.appendChild(canvas);
+      // Smooth cross-fade in when a new scope mounts.
+      canvas.style.transition = "opacity 380ms ease";
+      canvas.style.opacity = "0";
+      L.Util.requestAnimFrame(() => {
+        if (canvas.parentNode) canvas.style.opacity = "1";
+      });
+    }
     map.on("moveend", this._reset, this);
     if (map.options.zoomAnimation && this._any3d()) {
       map.on("zoomanim", this._animateZoom, this);
@@ -116,10 +130,7 @@ export class HeatLayer extends L.Layer {
   }
 
   onRemove(map: L.Map): this {
-    if (this._canvas) {
-      const parent = this._canvas.parentNode;
-      if (parent) parent.removeChild(this._canvas);
-    }
+    const canvas = this._canvas;
     map.off("moveend", this._reset, this);
     map.off("zoomanim", this._animateZoom, this);
     if (this._frame !== null) {
@@ -127,6 +138,15 @@ export class HeatLayer extends L.Layer {
       this._frame = null;
     }
     this._heatMap = null;
+    if (canvas && canvas.parentNode) {
+      // Fade the old heatmap out before detaching its canvas.
+      canvas.style.opacity = "0";
+      this._removeTimer = window.setTimeout(() => {
+        this._removeTimer = null;
+        const parent = canvas.parentNode;
+        if (parent) parent.removeChild(canvas);
+      }, 380);
+    }
     return this;
   }
 

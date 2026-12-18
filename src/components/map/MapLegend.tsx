@@ -5,7 +5,7 @@ export function HeatLegend() {
   return (
     <div className="w-[268px] rounded-lg border border-border bg-white px-3 py-2.5 shadow-card">
       <p className="text-[9px] font-semibold uppercase tracking-[0.13em] text-muted-foreground">
-        Locality traffic intensity
+        Traffic hotspot intensity
       </p>
       <div className="mt-2 grid grid-cols-5 gap-1">
         {HEAT_STOPS.map((stop) => (
@@ -22,7 +22,7 @@ export function HeatLegend() {
         ))}
       </div>
       <p className="mt-2 text-[9px] leading-none text-muted-foreground">
-        One colour per locality · all trips in the locality combined
+        Circular hotspots · darker = more trips
       </p>
     </div>
   );
@@ -43,7 +43,7 @@ export function StateSummary({ districtCount, totalTrips }: StateSummaryProps) {
         {districtCount} districts · {formatNumber(totalTrips)} trips today
       </p>
       <p className="mt-1 text-[10px] leading-snug text-muted-foreground">
-        Select a district to open its city traffic density
+        Click a district to open its traffic view
       </p>
     </div>
   );

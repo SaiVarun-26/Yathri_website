@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 
 interface StatTileProps {
   label: string;
-  value: string | number;
+  value: ReactNode;
   unit?: string;
   badge?: ReactNode;
   caption?: ReactNode;

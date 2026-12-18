@@ -1,8 +1,10 @@
-import { ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import type { District } from "@/data/types";
+import { regionName, type RegionId } from "@/data/regions";
 
 interface MapBreadcrumbProps {
+  region: RegionId;
   district: District | null;
   localityName: string | null;
   onBack: () => void;
@@ -10,9 +12,10 @@ interface MapBreadcrumbProps {
 }
 
 const crumbButton =
-  "font-medium text-primary transition-colors hover:text-primary/80 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+  "font-medium text-primary transition-colors hover:text-primary/80 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-[3px]";
 
 export function MapBreadcrumb({
+  region,
   district,
   localityName,
   onBack,
@@ -25,8 +28,18 @@ export function MapBreadcrumb({
     >
       {district ? (
         <>
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex items-center gap-1 rounded-[4px] border border-border bg-white px-1.5 py-[2px] text-[11px] font-medium text-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            aria-label="Back to state view"
+          >
+            <ArrowLeft className="h-3 w-3" strokeWidth={2} />
+            Back
+          </button>
+          <span className="mx-0.5 h-3.5 w-px bg-border" aria-hidden />
           <button type="button" onClick={onBack} className={crumbButton}>
-            Tamil Nadu
+            {regionName(region)}
           </button>
           <ChevronRight className="h-3 w-3 text-muted-foreground/60" />
           {localityName ? (
@@ -39,7 +52,7 @@ export function MapBreadcrumb({
                 key={localityName}
                 initial={{ opacity: 0, x: -4 }}
                 animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.18, ease: "easeOut" }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
                 className="flex items-center gap-1.5"
               >
                 <span className="font-semibold text-foreground">{localityName}</span>
@@ -51,17 +64,17 @@ export function MapBreadcrumb({
               key={district.id}
               initial={{ opacity: 0, x: -4 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.18, ease: "easeOut" }}
+              transition={{ duration: 0.22, ease: "easeOut" }}
               className="flex items-center gap-1.5"
             >
               <span className="font-semibold text-foreground">{district.name}</span>
-              <span className="text-[10px] text-muted-foreground">City view</span>
+              <span className="text-[10px] text-muted-foreground">District view</span>
             </motion.span>
           )}
         </>
       ) : (
         <>
-          <span className="font-semibold text-foreground">Tamil Nadu</span>
+          <span className="font-semibold text-foreground">{regionName(region)}</span>
           <span className="text-[10px] text-muted-foreground">State view</span>
         </>
       )}

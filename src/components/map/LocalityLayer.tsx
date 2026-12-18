@@ -3,15 +3,12 @@ import { useMap } from "react-leaflet";
 import L from "leaflet";
 import type { Feature, Geometry } from "geojson";
 import {
+  CHENNAI_BOUNDS,
   CHENNAI_LOCALITY_BOUNDS,
   CHENNAI_LOCALITY_FEATURES,
-  localityHeatByWindow,
 } from "@/data/chennai-localities";
-import type { HeatWindowId } from "@/data/periods";
-import { heatFillColor } from "@/lib/heat";
 
 interface LocalityLayerProps {
-  heatWindow: HeatWindowId;
   selectedId: string | null;
   /** null = click on empty map (close the popup). */
   onSelect: (localityId: string | null) => void;
@@ -24,37 +21,47 @@ interface LocalityStyle {
   fillOpacity: number;
 }
 
-function styleFor(
-  id: string,
-  heat: Map<string, number>,
-  mode: "base" | "hover" | "selected",
-): LocalityStyle {
-  const density = heat.get(id) ?? 0;
-  const fillColor = heatFillColor(density);
-  if (mode === "selected") {
-    return { color: "#1D4ED8", weight: 2.6, fillColor, fillOpacity: 0.88 };
-  }
-  if (mode === "hover") {
-    return { color: "#1D4ED8", weight: 2.2, fillColor, fillOpacity: 0.84 };
-  }
-  return { color: "#FFFFFF", weight: 0.9, fillColor, fillOpacity: 0.7 };
+/** Outlines only: the circular hotspot heatmap carries the density colour. */
+const BASE_STYLE: LocalityStyle = {
+  color: "rgba(255, 255, 255, 0.85)",
+  weight: 0.9,
+  fillColor: "#FFFFFF",
+  fillOpacity: 0.01,
+};
+
+const HOVER_STYLE: LocalityStyle = {
+  color: "#1D4ED8",
+  weight: 2,
+  fillColor: "#1D4ED8",
+  fillOpacity: 0.06,
+};
+
+const SELECTED_STYLE: LocalityStyle = {
+  color: "#1D4ED8",
+  weight: 2.4,
+  fillColor: "#1D4ED8",
+  fillOpacity: 0.08,
+};
+
+function styleFor(mode: "base" | "hover" | "selected"): LocalityStyle {
+  if (mode === "selected") return SELECTED_STYLE;
+  if (mode === "hover") return HOVER_STYLE;
+  return BASE_STYLE;
 }
 
 /**
- * Chennai locality (neighbourhood) choropleth.
+ * Chennai locality click targets.
  *
- * Every locality polygon gets ONE fill colour from the aggregated trip heat of
- * that locality. There are no ward polygons, no point blobs and no grid.
- * Layers are created once and reused; only styles and visibility change.
+ * Polygons have no density fill; they are light outlines over the circular
+ * Gaussian hotspot heatmap. Layers are created once and reused; only shapes
+ * and visibility change. Only polygons inside the viewport stay on the map.
  */
 export const LocalityLayer = memo(function LocalityLayer({
-  heatWindow,
   selectedId,
   onSelect,
 }: LocalityLayerProps) {
   const map = useMap();
   const layersRef = useRef<Map<string, L.Path>>(new Map());
-  const heatRef = useRef<Map<string, number>>(localityHeatByWindow(heatWindow));
   const hoveredRef = useRef<string | null>(null);
   const selectedRef = useRef<string | null>(selectedId);
   const previousSelectedRef = useRef<string | null>(null);
@@ -62,35 +69,31 @@ export const LocalityLayer = memo(function LocalityLayer({
   selectedRef.current = selectedId;
   onSelectRef.current = onSelect;
 
-  // Create all locality polygons once.
+  // Create all locality outlines once.
   useEffect(() => {
     const layers = new Map<string, L.Path>();
     layersRef.current = layers;
-    const heat = heatRef.current;
 
     const geo = L.geoJSON(CHENNAI_LOCALITY_FEATURES as unknown as GeoJSON.GeoJsonObject, {
       style: (feature) => {
         const id = (feature?.properties as { id?: string } | undefined)?.id ?? "";
-        return styleFor(id, heat, id === selectedRef.current ? "selected" : "base");
+        return styleFor(id === selectedRef.current ? "selected" : "base");
       },
       onEachFeature: (feature: Feature<Geometry, unknown>, layer: L.Layer) => {
         const id = (feature.properties as { id?: string } | null)?.id;
         if (!id) return;
         const path = layer as L.Path;
-        path.getElement()?.classList.add("locality-path");
         layers.set(id, path);
 
         path.on("mouseover", () => {
           hoveredRef.current = id;
           const el = path.getElement() as SVGElement | null;
           if (el) el.style.cursor = "pointer";
-          if (id !== selectedRef.current) path.setStyle(styleFor(id, heatRef.current, "hover"));
+          if (id !== selectedRef.current) path.setStyle(styleFor("hover"));
         });
         path.on("mouseout", () => {
           if (hoveredRef.current === id) hoveredRef.current = null;
-          path.setStyle(
-            styleFor(id, heatRef.current, id === selectedRef.current ? "selected" : "base"),
-          );
+          path.setStyle(styleFor(id === selectedRef.current ? "selected" : "base"));
         });
         path.on("click", () => {
           console.info("✓ Locality clicked", id);
@@ -98,11 +101,6 @@ export const LocalityLayer = memo(function LocalityLayer({
         });
       },
     }).addTo(map);
-
-    // Mark paths with the animation class after Leaflet creates the SVG elements.
-    for (const path of layers.values()) {
-      path.getElement()?.classList.add("locality-path");
-    }
 
     // Render only polygons that intersect the visible map.
     const updateVisibility = () => {
@@ -121,78 +119,60 @@ export const LocalityLayer = memo(function LocalityLayer({
     map.on("moveend zoomend", updateVisibility);
     updateVisibility();
 
-    // Clicking the map away from every locality closes the popup.
-    const handleMapClick = (event: L.LeafletMouseEvent) => {
-      const target = event.originalEvent?.target as Element | null;
-      if (
-        target &&
-        typeof target.closest === "function" &&
-        target.closest(
-          ".leaflet-interactive, .district-popup-anchor, .district-popup-card, .leaflet-control",
-        )
-      ) {
-        return;
-      }
-      onSelectRef.current(null);
-    };
-    map.on("click", handleMapClick);
-
     return () => {
       map.off("moveend zoomend", updateVisibility);
-      map.off("click", handleMapClick);
       map.removeLayer(geo);
       layers.clear();
       layersRef.current = new Map();
     };
   }, [map]);
 
-  // Update every polygon when the time window changes.
-  useEffect(() => {
-    const nextHeat = localityHeatByWindow(heatWindow);
-    heatRef.current = nextHeat;
-    for (const [id, path] of layersRef.current) {
-      const mode = id === selectedId ? "selected" : id === hoveredRef.current ? "hover" : "base";
-      path.setStyle(styleFor(id, nextHeat, mode));
-    }
-  }, [heatWindow, selectedId]);
-
-  // Selection change: update only the old and new polygons, and zoom smoothly.
+  // Selection change: update only the old and new outlines, and zoom smoothly.
   useEffect(() => {
     const layers = layersRef.current;
-    const heat = heatRef.current;
     const previous = previousSelectedRef.current;
     if (previous && previous !== selectedId) {
-      const prevPath = layers.get(previous);
-      if (prevPath) prevPath.setStyle(styleFor(previous, heat, "base"));
+      layers.get(previous)?.setStyle(BASE_STYLE);
     }
     if (hoveredRef.current && hoveredRef.current !== selectedId) {
-      const hoveredPath = layers.get(hoveredRef.current);
-      if (hoveredPath) hoveredPath.setStyle(styleFor(hoveredRef.current, heat, "base"));
+      layers.get(hoveredRef.current)?.setStyle(BASE_STYLE);
     }
     hoveredRef.current = null;
+
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (selectedId) {
       const path = layers.get(selectedId);
       if (path) {
-        path.setStyle(styleFor(selectedId, heat, "selected"));
+        path.setStyle(SELECTED_STYLE);
         if (map.hasLayer(path)) path.bringToFront();
       }
       const bounds = CHENNAI_LOCALITY_BOUNDS.get(selectedId);
       if (bounds) {
         const target = L.latLngBounds([bounds[0][0], bounds[0][1]], [bounds[1][0], bounds[1][1]]);
-        const reduceMotion =
-          typeof window.matchMedia === "function" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         if (reduceMotion) {
           map.fitBounds(target, { padding: [48, 48], maxZoom: 13, animate: false });
         } else {
           map.flyToBounds(target, {
             padding: [48, 48],
             maxZoom: 13,
-            duration: 0.8,
+            duration: 0.5,
             easeLinearity: 0.25,
           });
         }
+      }
+    } else if (previous) {
+      // Closing a locality popup returns the camera to the whole city.
+      const target = L.latLngBounds(
+        [CHENNAI_BOUNDS[0][0], CHENNAI_BOUNDS[0][1]],
+        [CHENNAI_BOUNDS[1][0], CHENNAI_BOUNDS[1][1]],
+      );
+      if (reduceMotion) {
+        map.fitBounds(target, { padding: [20, 20], animate: false });
+      } else {
+        map.flyToBounds(target, { padding: [20, 20], duration: 0.5, easeLinearity: 0.25 });
       }
     }
     previousSelectedRef.current = selectedId;

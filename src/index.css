@@ -82,6 +82,18 @@
 /* Muted basemap so the density overlay stays dominant. */
 .leaflet-tile-pane {
   filter: saturate(0.14) contrast(1.03) brightness(1.05);
+  transition: filter 220ms ease;
+}
+
+/* Subtle blur while the view switches between state and district. */
+.map-switching .leaflet-tile-pane {
+  filter: saturate(0.14) contrast(1.03) brightness(1.05) blur(1.4px);
+}
+
+/* Circular Gaussian hotspot canvas (click-through). */
+.leaflet-container canvas.gis-heat-layer {
+  pointer-events: none;
+  will-change: opacity;
 }
 
 .leaflet-control-attribution {
@@ -234,13 +246,36 @@
   cursor: pointer;
 }
 
-/* Locality heat polygons: one fill colour per polygon, smooth change over time. */
-.leaflet-container path.locality-path {
+/* Map outlines: smooth hover/selection style changes. */
+.leaflet-container path.leaflet-interactive {
   transition:
-    fill 450ms ease,
-    fill-opacity 450ms ease,
     stroke 180ms ease,
-    stroke-width 180ms ease;
+    stroke-width 180ms ease,
+    fill-opacity 200ms ease,
+    fill 200ms ease;
+}
+
+/* Analytics skeleton placeholders. */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: #eef1f5;
+  border-radius: 6px;
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+  animation: skeleton-shimmer 1s ease infinite;
+}
+
+@keyframes skeleton-shimmer {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 .district-popup-anchor {
@@ -262,7 +297,7 @@
     0 4px 12px -4px rgba(16, 24, 40, 0.12);
   pointer-events: auto;
   transform-origin: 50% 100%;
-  animation: district-popup-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: district-popup-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes district-popup-in {
@@ -279,6 +314,15 @@
 @media (prefers-reduced-motion: reduce) {
   .district-popup-card {
     animation: none;
+  }
+
+  .skeleton::after {
+    animation: none;
+  }
+
+  .leaflet-tile-pane,
+  .leaflet-container path.leaflet-interactive {
+    transition: none;
   }
 }
 
